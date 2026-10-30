@@ -1,0 +1,356 @@
+//! Réglages de Capto, gardés d'une session à l'autre dans
+//! `~/.config/capto/reglages.json`. Tout est optionnel dans le fichier :
+//! un réglage absent (ancienne version) prend sa valeur par défaut.
+
+use crate::effets::OptionsEffets;
+use crate::montage::{OptionsExport, Qualite};
+use crate::polices::Polices;
+use crate::rendu::{self, Effets, Forme};
+use crate::sortie::FormatImage;
+use crate::theme::{self, Accent};
+use eframe::egui::{pos2, Color32};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Coin {
+    HautGauche,
+    HautDroite,
+    BasGauche,
+    #[default]
+    BasDroite,
+}
+
+impl Coin {
+    pub const TOUS: [Coin; 4] = [
+        Coin::HautGauche,
+        Coin::HautDroite,
+        Coin::BasGauche,
+        Coin::BasDroite,
+    ];
+
+    pub fn nom(self) -> &'static str {
+        match self {
+            Coin::HautGauche => "En haut à gauche",
+            Coin::HautDroite => "En haut à droite",
+            Coin::BasGauche => "En bas à gauche",
+            Coin::BasDroite => "En bas à droite",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum TailleFiligrane {
+    Petite,
+    #[default]
+    Moyenne,
+    Grande,
+}
+
+impl TailleFiligrane {
+    pub const TOUTES: [TailleFiligrane; 3] = [
+        TailleFiligrane::Petite,
+        TailleFiligrane::Moyenne,
+        TailleFiligrane::Grande,
+    ];
+
+    pub fn nom(self) -> &'static str {
+        match self {
+            TailleFiligrane::Petite => "Petite",
+            TailleFiligrane::Moyenne => "Moyenne",
+            TailleFiligrane::Grande => "Grande",
+        }
+    }
+
+    /// Fraction du petit côté de l'image.
+    fn fraction(self) -> f32 {
+        match self {
+            TailleFiligrane::Petite => 0.025,
+            TailleFiligrane::Moyenne => 0.035,
+            TailleFiligrane::Grande => 0.05,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum CouleurFiligrane {
+    #[default]
+    Blanc,
+    Noir,
+    Accent,
+}
+
+impl CouleurFiligrane {
+    pub const TOUTES: [CouleurFiligrane; 3] = [
+        CouleurFiligrane::Blanc,
+        CouleurFiligrane::Noir,
+        CouleurFiligrane::Accent,
+    ];
+
+    pub fn nom(self) -> &'static str {
+        match self {
+            CouleurFiligrane::Blanc => "Blanc",
+            CouleurFiligrane::Noir => "Noir",
+            CouleurFiligrane::Accent => "Couleur d'accent",
+        }
+    }
+
+    fn couleur(self) -> Color32 {
+        // Un peu transparent : un filigrane ne doit pas crier.
+        let c = match self {
+            CouleurFiligrane::Blanc => Color32::WHITE,
+            CouleurFiligrane::Noir => Color32::BLACK,
+            CouleurFiligrane::Accent => theme::accent(),
+        };
+        Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 190)
+    }
+}
+
+/// Texte posé dans un coin de chaque capture (modifiable dans l'éditeur).
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Filigrane {
+    pub actif: bool,
+    pub texte: String,
+    pub coin: Coin,
+    pub taille: TailleFiligrane,
+    pub couleur: CouleurFiligrane,
+    /// Aussi incrusté dans les vidéos enregistrées.
+    pub videos: bool,
+}
+
+impl Default for Filigrane {
+    fn default() -> Self {
+        Self {
+            actif: false,
+            texte: "© Capto".to_string(),
+            coin: Coin::default(),
+            taille: TailleFiligrane::default(),
+            couleur: CouleurFiligrane::default(),
+            videos: false,
+        }
+    }
+}
+
+impl Filigrane {
+    /// Pour une vidéo de `largeur` × `hauteur` : l'image du texte (fond
+    /// transparent) et la position pour le filtre « overlay » de ffmpeg.
+    pub fn pour_video(
+        &self,
+        largeur: u32,
+        hauteur: u32,
+        polices: &Polices,
+    ) -> Option<(image::RgbaImage, String)> {
+        let texte = self.texte.trim();
+        if !self.videos || texte.is_empty() {
+            return None;
+        }
+        let taille = (largeur.min(hauteur) as f32 * self.taille.fraction()).clamp(12.0, 64.0);
+        let image = rendu::image_texte(texte, taille, self.couleur.couleur(), polices.fonte("")?);
+        let m = (taille * 0.8).max(10.0).round() as u32;
+        let position = match self.coin {
+            Coin::HautGauche => format!("{m}:{m}"),
+            Coin::HautDroite => format!("W-w-{m}:{m}"),
+            Coin::BasGauche => format!("{m}:H-h-{m}"),
+            Coin::BasDroite => format!("W-w-{m}:H-h-{m}"),
+        };
+        Some((image, position))
+    }
+
+    /// La forme Texte à ajouter sur une image de `largeur` × `hauteur`.
+    pub fn forme(&self, largeur: u32, hauteur: u32, polices: &Polices) -> Option<Forme> {
+        let texte = self.texte.trim();
+        if !self.actif || texte.is_empty() {
+            return None;
+        }
+        let petit_cote = largeur.min(hauteur) as f32;
+        let taille = (petit_cote * self.taille.fraction()).clamp(12.0, 64.0);
+        let mesure = polices
+            .fonte("")
+            .map(|f| rendu::taille_texte(texte, taille, f))
+            .unwrap_or_else(|| {
+                eframe::egui::vec2(texte.chars().count() as f32 * taille * 0.55, taille * 1.2)
+            });
+        let marge = (taille * 0.8).max(10.0);
+        let (l, h) = (largeur as f32, hauteur as f32);
+        let x = match self.coin {
+            Coin::HautGauche | Coin::BasGauche => marge,
+            Coin::HautDroite | Coin::BasDroite => l - marge - mesure.x,
+        };
+        let y = match self.coin {
+            Coin::HautGauche | Coin::HautDroite => marge,
+            Coin::BasGauche | Coin::BasDroite => h - marge - mesure.y,
+        };
+        Some(Forme::Texte {
+            pos: pos2(x.max(0.0), y.max(0.0)),
+            texte: texte.to_string(),
+            couleur: self.couleur.couleur(),
+            taille,
+            police: String::new(),
+        })
+    }
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Reglages {
+    // Capture
+    pub copie_auto: bool,
+    pub sauvegarde_auto: bool,
+    pub editeur_auto: bool,
+    pub delai: u32,
+    pub format_image: FormatImage,
+    pub son: bool,
+    pub flash: bool,
+    /// Effets posés d'office sur chaque nouvelle capture.
+    pub effets_auto: Effets,
+    pub filigrane: Filigrane,
+    // Vidéo
+    pub micro: bool,
+    pub qualite: Qualite,
+    pub ips: u32,
+    pub export: OptionsExport,
+    pub effets_video: OptionsEffets,
+    // Apparence / système
+    pub accent: Accent,
+    pub demarrage: bool,
+    pub webcam: Webcam,
+    pub raccourcis: Raccourcis,
+}
+
+impl Default for Reglages {
+    fn default() -> Self {
+        Self {
+            copie_auto: true,
+            sauvegarde_auto: true,
+            editeur_auto: true,
+            delai: 0,
+            format_image: FormatImage::Png,
+            son: true,
+            flash: true,
+            effets_auto: Effets::default(),
+            filigrane: Filigrane::default(),
+            micro: false,
+            qualite: Qualite::Normale,
+            ips: 30,
+            export: OptionsExport::default(),
+            effets_video: OptionsEffets::default(),
+            accent: Accent::Orange,
+            demarrage: false,
+            webcam: Webcam::default(),
+            raccourcis: Raccourcis::default(),
+        }
+    }
+}
+
+fn fichier() -> Option<PathBuf> {
+    Some(crate::securite::dossier_config()?.join("reglages.json"))
+}
+
+impl Reglages {
+    pub fn charger() -> Self {
+        fichier()
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default()
+    }
+
+    /// Écrit le fichier dans un fil à part (l'interface ne bloque jamais).
+    pub fn enregistrer(&self) {
+        let Some(f) = fichier() else { return };
+        let Ok(texte) = serde_json::to_string_pretty(self) else {
+            return;
+        };
+        // Fichier lisible par l'utilisateur seul (droits 600).
+        std::thread::spawn(move || {
+            let _ = crate::securite::ecrire_prive(&f, texte.as_bytes());
+        });
+    }
+}
+
+/// Bulle webcam pendant les enregistrements.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Webcam {
+    pub actif: bool,
+    /// Ex. « /dev/video0 ».
+    pub appareil: String,
+    /// Diamètre de la bulle, en pixels.
+    pub taille: u32,
+    pub miroir: bool,
+}
+
+impl Default for Webcam {
+    fn default() -> Self {
+        Self {
+            actif: false,
+            appareil: "/dev/video0".to_string(),
+            taille: 220,
+            miroir: true,
+        }
+    }
+}
+
+/// Raccourcis clavier (syntaxe GNOME, ex. « <Shift>Print ») ; vide = aucun.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Raccourcis {
+    pub zone: String,
+    pub ecran: String,
+    pub fenetre: String,
+    pub video: String,
+}
+
+impl Default for Raccourcis {
+    fn default() -> Self {
+        Self {
+            zone: "Print".to_string(),
+            ecran: "<Shift>Print".to_string(),
+            fenetre: "<Alt>Print".to_string(),
+            video: "<Ctrl>Print".to_string(),
+        }
+    }
+}
+
+/// Raccourcis proposés dans la liste.
+pub const RACCOURCIS_PROPOSES: [&str; 13] = [
+    "",
+    "Print",
+    "<Shift>Print",
+    "<Ctrl>Print",
+    "<Alt>Print",
+    "<Ctrl><Shift>Print",
+    "<Super><Shift>s",
+    "<Super><Shift>w",
+    "<Super><Shift>e",
+    "<Super><Shift>r",
+    "<Ctrl><Alt>1",
+    "<Ctrl><Alt>2",
+    "<Ctrl><Alt>3",
+];
+
+/// « <Ctrl><Shift>r » → « Ctrl+Maj+R » (pour l'affichage).
+pub fn nom_raccourci(r: &str) -> String {
+    if r.trim().is_empty() {
+        return "Aucun".to_string();
+    }
+    let mut parties = Vec::new();
+    let mut reste = r.trim();
+    while let Some(debut) = reste.strip_prefix('<') {
+        let Some(fin) = debut.find('>') else { break };
+        parties.push(match debut[..fin].to_ascii_lowercase().as_str() {
+            "ctrl" | "control" | "primary" => "Ctrl".to_string(),
+            "shift" => "Maj".to_string(),
+            "alt" => "Alt".to_string(),
+            "super" => "Super".to_string(),
+            autre => autre.to_string(),
+        });
+        reste = &debut[fin + 1..];
+    }
+    parties.push(match reste {
+        "Print" => "Impr. écran".to_string(),
+        t if t.chars().count() == 1 => t.to_uppercase(),
+        t => t.to_string(),
+    });
+    parties.join("+")
+}

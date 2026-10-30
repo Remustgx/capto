@@ -1,0 +1,277 @@
+//! Habillage de Capto : couleurs, style egui, boutons à icône.
+
+use crate::icones::{self, Icone};
+use eframe::egui::{
+    self, pos2, vec2, Color32, FontId, Rect, Response, RichText, Sense, Stroke, TextStyle, Ui,
+};
+use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+/// Couleur d'accent choisie dans les réglages (orange par défaut).
+static ACCENT_RGB: AtomicU32 = AtomicU32::new(0xFF6A3D);
+/// Accent avec lequel le style egui a été construit (pour le refaire si besoin).
+static ACCENT_APPLIQUE: AtomicU32 = AtomicU32::new(u32::MAX);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Accent {
+    Orange,
+    Bleu,
+    Vert,
+    Violet,
+    Rose,
+    Turquoise,
+}
+
+impl Accent {
+    pub const TOUS: [Accent; 6] = [
+        Accent::Orange,
+        Accent::Bleu,
+        Accent::Vert,
+        Accent::Violet,
+        Accent::Rose,
+        Accent::Turquoise,
+    ];
+
+    pub fn nom(self) -> &'static str {
+        match self {
+            Accent::Orange => "Orange",
+            Accent::Bleu => "Bleu",
+            Accent::Vert => "Vert",
+            Accent::Violet => "Violet",
+            Accent::Rose => "Rose",
+            Accent::Turquoise => "Turquoise",
+        }
+    }
+
+    fn rgb(self) -> u32 {
+        match self {
+            Accent::Orange => 0xFF6A3D,
+            Accent::Bleu => 0x3B82F6,
+            Accent::Vert => 0x22C55E,
+            Accent::Violet => 0x8B5CF6,
+            Accent::Rose => 0xEC4899,
+            Accent::Turquoise => 0x14B8A6,
+        }
+    }
+
+    pub fn couleur(self) -> Color32 {
+        couleur_de(self.rgb())
+    }
+}
+
+pub fn definir_accent(a: Accent) {
+    ACCENT_RGB.store(a.rgb(), Ordering::Relaxed);
+}
+
+fn couleur_de(v: u32) -> Color32 {
+    Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
+}
+
+fn melange(a: Color32, b: Color32, t: f32) -> Color32 {
+    let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
+}
+
+pub fn accent() -> Color32 {
+    couleur_de(ACCENT_RGB.load(Ordering::Relaxed))
+}
+
+pub fn accent_clair() -> Color32 {
+    melange(accent(), Color32::WHITE, 0.2)
+}
+
+pub fn accent_sombre() -> Color32 {
+    melange(accent(), Color32::BLACK, 0.15)
+}
+pub const FOND: Color32 = Color32::from_rgb(22, 24, 29);
+pub const PANNEAU: Color32 = Color32::from_rgb(31, 34, 41);
+pub const CARTE: Color32 = Color32::from_rgb(41, 45, 54);
+pub const SURVOL: Color32 = Color32::from_rgb(52, 57, 68);
+pub const BORDURE: Color32 = Color32::from_rgb(54, 59, 71);
+pub const TEXTE: Color32 = Color32::from_rgb(228, 231, 238);
+pub const TEXTE_DOUX: Color32 = Color32::from_rgb(138, 145, 160);
+pub const VERT: Color32 = Color32::from_rgb(76, 190, 110);
+
+/// À appeler à chaque image : ne fait quelque chose que si le style a été
+/// remplacé (par exemple si le système bascule en thème clair).
+pub fn appliquer(ctx: &egui::Context) {
+    let voulu = ACCENT_RGB.load(Ordering::Relaxed);
+    if ctx.style().visuals.panel_fill == PANNEAU && ACCENT_APPLIQUE.load(Ordering::Relaxed) == voulu
+    {
+        return;
+    }
+    ACCENT_APPLIQUE.store(voulu, Ordering::Relaxed);
+    let mut style = (*ctx.style()).clone();
+
+    let mut v = egui::Visuals::dark();
+    v.panel_fill = PANNEAU;
+    v.window_fill = PANNEAU;
+    v.extreme_bg_color = FOND;
+    v.faint_bg_color = CARTE;
+    v.code_bg_color = CARTE;
+    v.hyperlink_color = accent();
+    v.selection.bg_fill = accent();
+    v.selection.stroke = Stroke::new(1.0, Color32::WHITE);
+    v.window_stroke = Stroke::new(1.0, BORDURE);
+    v.window_rounding = egui::Rounding::same(12.0);
+    v.menu_rounding = egui::Rounding::same(10.0);
+
+    for w in [
+        &mut v.widgets.noninteractive,
+        &mut v.widgets.inactive,
+        &mut v.widgets.hovered,
+        &mut v.widgets.active,
+        &mut v.widgets.open,
+    ] {
+        w.rounding = egui::Rounding::same(8.0);
+    }
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDURE);
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXTE);
+    v.widgets.inactive.bg_fill = CARTE;
+    v.widgets.inactive.weak_bg_fill = CARTE;
+    v.widgets.inactive.bg_stroke = Stroke::NONE;
+    v.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXTE);
+    v.widgets.hovered.bg_fill = SURVOL;
+    v.widgets.hovered.weak_bg_fill = SURVOL;
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, accent().gamma_multiply(0.7));
+    v.widgets.hovered.fg_stroke = Stroke::new(1.5, Color32::WHITE);
+    v.widgets.active.bg_fill = accent();
+    v.widgets.active.weak_bg_fill = accent();
+    v.widgets.active.bg_stroke = Stroke::NONE;
+    v.widgets.active.fg_stroke = Stroke::new(1.5, Color32::WHITE);
+    v.widgets.open.weak_bg_fill = SURVOL;
+    style.visuals = v;
+
+    style.spacing.item_spacing = vec2(8.0, 8.0);
+    style.spacing.button_padding = vec2(12.0, 6.0);
+    style.spacing.interact_size.y = 28.0;
+    style.spacing.menu_margin = egui::Margin::same(10.0);
+    style.spacing.window_margin = egui::Margin::same(14.0);
+
+    style
+        .text_styles
+        .insert(TextStyle::Heading, FontId::proportional(22.0));
+    style
+        .text_styles
+        .insert(TextStyle::Body, FontId::proportional(14.5));
+    style
+        .text_styles
+        .insert(TextStyle::Button, FontId::proportional(14.5));
+    style
+        .text_styles
+        .insert(TextStyle::Small, FontId::proportional(12.0));
+
+    ctx.set_style(style);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Genre {
+    /// Discret : fond transparent, apparaît au survol.
+    Normal,
+    /// Sélectionné (outil actif, option activée).
+    Actif,
+    /// Action principale, en orange.
+    Principal,
+}
+
+/// Bouton avec icône, et texte optionnel.
+pub fn bouton(ui: &mut Ui, icone: Icone, texte: Option<&str>, genre: Genre) -> Response {
+    const ICONE: f32 = 18.0;
+    let galet = texte.map(|t| {
+        ui.painter()
+            .layout_no_wrap(t.to_string(), FontId::proportional(14.5), TEXTE)
+    });
+    let largeur_texte = galet.as_ref().map_or(0.0, |g| g.size().x + 8.0);
+    let (rect, rep) = ui.allocate_exact_size(
+        vec2(10.0 + ICONE + largeur_texte + 10.0, 34.0),
+        Sense::click(),
+    );
+
+    if ui.is_rect_visible(rect) {
+        let survol = rep.hovered();
+        let appui = rep.is_pointer_button_down_on();
+        let (fond, encre) = match genre {
+            Genre::Principal => (
+                if appui {
+                    accent_sombre()
+                } else if survol {
+                    accent_clair()
+                } else {
+                    accent()
+                },
+                Color32::WHITE,
+            ),
+            Genre::Actif => (accent().gamma_multiply(0.22), accent_clair()),
+            Genre::Normal => (
+                if appui {
+                    CARTE
+                } else if survol {
+                    SURVOL
+                } else {
+                    Color32::TRANSPARENT
+                },
+                if survol { Color32::WHITE } else { TEXTE },
+            ),
+        };
+
+        let p = ui.painter();
+        p.rect_filled(rect, 8.0, fond);
+        if genre == Genre::Actif {
+            p.rect_stroke(rect, 8.0, Stroke::new(1.0, accent().gamma_multiply(0.8)));
+        }
+        let zone = Rect::from_center_size(
+            pos2(rect.min.x + 10.0 + ICONE / 2.0, rect.center().y),
+            vec2(ICONE, ICONE),
+        );
+        icones::dessiner(p, zone, icone, encre);
+        if let Some(g) = galet {
+            let pos = pos2(zone.max.x + 8.0, rect.center().y - g.size().y / 2.0);
+            p.galley_with_override_text_color(pos, g, encre);
+        }
+    }
+
+    rep.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Pastille de couleur ronde (palette de l'éditeur).
+pub fn pastille(ui: &mut Ui, couleur: Color32, choisie: bool) -> Response {
+    let (rect, rep) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let p = ui.painter();
+        let rayon = if rep.hovered() { 9.5 } else { 8.5 };
+        if choisie {
+            p.circle_stroke(rect.center(), 10.5, Stroke::new(2.0, Color32::WHITE));
+        }
+        p.circle_filled(rect.center(), rayon, couleur);
+        if couleur == Color32::BLACK {
+            p.circle_stroke(rect.center(), rayon, Stroke::new(1.0, BORDURE));
+        }
+    }
+    rep.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Logo + nom, pour l'en-tête de la fenêtre principale.
+pub fn entete_logo(ui: &mut Ui) {
+    let (rect, _) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::hover());
+    icones::logo(ui.painter(), rect, accent());
+    ui.label(
+        RichText::new(crate::app::NOM)
+            .size(20.0)
+            .strong()
+            .color(Color32::WHITE),
+    );
+}
+
+/// Séparateur vertical discret.
+pub fn separateur(ui: &mut Ui) {
+    let (rect, _) = ui.allocate_exact_size(vec2(9.0, 26.0), Sense::hover());
+    ui.painter().line_segment(
+        [rect.center_top(), rect.center_bottom()],
+        Stroke::new(1.0, BORDURE),
+    );
+}
+
+/// Petit texte grisé.
+pub fn discret(texte: impl Into<String>) -> RichText {
+    RichText::new(texte).color(TEXTE_DOUX).size(12.5)
+}

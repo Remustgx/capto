@@ -1,0 +1,218 @@
+//! Bulle webcam : une petite fenêtre ronde, toujours au premier plan, qui
+//! montre la caméra. Elle est à l'écran, donc elle apparaît naturellement
+//! dans l'enregistrement (et suit les pauses). On peut la déplacer.
+//!
+//! Les images viennent de ffmpeg (v4l2 → RGBA brut), lues dans un fil à part.
+
+use eframe::egui;
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+
+pub const ID: &str = "capto-webcam";
+
+/// Les caméras présentes (/dev/video*), triées.
+pub fn appareils() -> Vec<String> {
+    let mut liste: Vec<String> = std::fs::read_dir("/dev")
+        .map(|l| {
+            l.flatten()
+                .map(|e| e.path().display().to_string())
+                .filter(|p| p.starts_with("/dev/video"))
+                .collect()
+        })
+        .unwrap_or_default();
+    liste.sort();
+    liste
+}
+
+pub struct Bulle {
+    ffmpeg: Child,
+    /// Dernière image reçue (RGBA, `taille` × `taille`), prise par l'interface.
+    image: Arc<Mutex<Option<Vec<u8>>>>,
+    /// Message d'erreur si la caméra ne donne rien.
+    erreur: Arc<Mutex<Option<String>>>,
+    texture: Option<egui::TextureHandle>,
+    taille: u32,
+    place: bool,
+    /// Position voulue (en points), appliquée à la première image.
+    position: Option<[f32; 2]>,
+}
+
+impl Bulle {
+    pub fn ouvrir(
+        appareil: &str,
+        taille: u32,
+        miroir: bool,
+        ctx: &egui::Context,
+    ) -> Result<Self, String> {
+        // Seulement une vraie caméra (/dev/videoN) : le réglage vient d'un
+        // fichier, on ne passe rien d'autre à ffmpeg.
+        let valide = appareil
+            .strip_prefix("/dev/video")
+            .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+        if !valide {
+            return Err(format!("caméra « {appareil} » non valide"));
+        }
+        let taille = taille.clamp(120, 480) / 2 * 2;
+        let mut filtre = format!("crop='min(iw,ih)':'min(iw,ih)',scale={taille}:{taille},fps=30");
+        if miroir {
+            filtre.push_str(",hflip");
+        }
+        let mut ffmpeg = Command::new("ffmpeg")
+            .args([
+                "-loglevel",
+                "error",
+                "-f",
+                "v4l2",
+                "-i",
+                appareil,
+                "-vf",
+                &filtre,
+            ])
+            .args(["-pix_fmt", "rgba", "-f", "rawvideo", "-"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("ffmpeg introuvable ({e})"))?;
+
+        let image = Arc::new(Mutex::new(None));
+        let erreur = Arc::new(Mutex::new(None));
+        if let Some(mut sortie) = ffmpeg.stdout.take() {
+            let (image, ctx) = (image.clone(), ctx.clone());
+            std::thread::spawn(move || {
+                use std::io::Read;
+                let mut tampon = vec![0u8; (taille * taille * 4) as usize];
+                while sortie.read_exact(&mut tampon).is_ok() {
+                    if let Ok(mut i) = image.lock() {
+                        *i = Some(tampon.clone());
+                    }
+                    ctx.request_repaint_of(egui::ViewportId::from_hash_of(ID));
+                }
+            });
+        }
+        if let Some(mut erreurs) = ffmpeg.stderr.take() {
+            let erreur = erreur.clone();
+            std::thread::spawn(move || {
+                use std::io::Read;
+                let mut texte = String::new();
+                let _ = erreurs.read_to_string(&mut texte);
+                if let Some(ligne) = texte.lines().find(|l| !l.trim().is_empty()) {
+                    if let Ok(mut e) = erreur.lock() {
+                        *e = Some(ligne.trim().to_string());
+                    }
+                }
+            });
+        }
+        Ok(Self {
+            ffmpeg,
+            image,
+            erreur,
+            texture: None,
+            taille,
+            place: false,
+            position: None,
+        })
+    }
+
+    /// Diamètre en pixels.
+    pub fn taille(&self) -> u32 {
+        self.taille
+    }
+
+    /// Où poser la bulle à son apparition (en points).
+    pub fn placer(&mut self, x: f32, y: f32) {
+        self.position = Some([x.max(0.0), y.max(0.0)]);
+    }
+
+    pub fn erreur(&self) -> Option<String> {
+        self.erreur.lock().ok().and_then(|e| e.clone())
+    }
+
+    /// Dessine la bulle (fenêtre à part). À appeler à chaque image.
+    pub fn afficher(&mut self, ctx: &egui::Context, accent: egui::Color32) {
+        if let Some(pixels) = self.image.lock().ok().and_then(|mut i| i.take()) {
+            let t = self.taille as usize;
+            let img = egui::ColorImage::from_rgba_unmultiplied([t, t], &pixels);
+            match &mut self.texture {
+                Some(tex) => tex.set(img, egui::TextureOptions::LINEAR),
+                None => {
+                    self.texture =
+                        Some(ctx.load_texture("webcam", img, egui::TextureOptions::LINEAR))
+                }
+            }
+        }
+
+        let cote = self.taille as f32;
+        let mut constructeur = egui::ViewportBuilder::default()
+            .with_title("Capto – webcam")
+            .with_app_id("capto")
+            .with_inner_size([cote, cote])
+            .with_resizable(false)
+            .with_decorations(false)
+            .with_transparent(true)
+            .with_taskbar(false)
+            .with_window_level(egui::WindowLevel::AlwaysOnTop);
+        // Première fois : en bas à gauche de l'écran, là où elle gêne le moins.
+        if !self.place {
+            if let Some(p) = self.position {
+                constructeur = constructeur.with_position(p);
+            } else if let Some(ecran) = ctx.input(|i| i.viewport().monitor_size) {
+                constructeur = constructeur.with_position([40.0, ecran.y - cote - 90.0]);
+            }
+            self.place = true;
+        }
+
+        let texture = self.texture.clone();
+        ctx.show_viewport_immediate(
+            egui::ViewportId::from_hash_of(ID),
+            constructeur,
+            |ctx, _| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::none())
+                    .show(ctx, |ui| {
+                        let zone = ctx.screen_rect().shrink(3.0);
+                        let rep = ui.interact(zone, ui.id().with("glisser"), egui::Sense::drag());
+                        if rep.drag_started() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                        }
+                        let p = ui.painter();
+                        let rayon = zone.width() / 2.0;
+                        match &texture {
+                            Some(t) => {
+                                egui::Image::new(egui::load::SizedTexture::from_handle(t))
+                                    .rounding(rayon)
+                                    .paint_at(ui, zone);
+                            }
+                            None => {
+                                p.circle_filled(
+                                    zone.center(),
+                                    rayon,
+                                    egui::Color32::from_rgb(22, 24, 29),
+                                );
+                                ui.put(
+                                    egui::Rect::from_center_size(
+                                        zone.center(),
+                                        egui::vec2(40.0, 40.0),
+                                    ),
+                                    egui::Spinner::new(),
+                                );
+                            }
+                        }
+                        ui.painter().circle_stroke(
+                            zone.center(),
+                            rayon,
+                            egui::Stroke::new(3.0, accent),
+                        );
+                        rep.on_hover_cursor(egui::CursorIcon::Grab);
+                    });
+            },
+        );
+    }
+}
+
+impl Drop for Bulle {
+    fn drop(&mut self) {
+        let _ = self.ffmpeg.kill();
+        let _ = self.ffmpeg.wait();
+    }
+}

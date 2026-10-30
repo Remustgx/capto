@@ -1,0 +1,78 @@
+error[E0308]: mismatched types
+   --> src/editeur.rs:482:54
+    |
+482 |             .find(|i| self.formes[*i].touche(p, tol, mesure))
+    |                                       ------         ^^^^^^ expected a tuple with 3 elements, found one with 2 elements
+    |                                       |
+    |                                       arguments to this method are incorrect
+    |
+    = note: expected reference `&dyn for<'a, 'b> Fn(&'a str, f32, &'b str) -> eframe::egui::Vec2`
+               found reference `&dyn for<'a> Fn(&'a str, f32) -> eframe::egui::Vec2`
+note: method defined here
+   --> src/rendu.rs:939:12
+    |
+939 | ...fn touche(&self, p: Pos2, tol: f32, mesure: &dyn Fn(&str, f32, &str) -> Vec2) -...
+    |       ^^^^^^                           ----------------------------------------
+
+error[E0593]: closure is expected to take 2 arguments, but it takes 3 arguments
+    --> src/editeur.rs:1014:69
+     |
+ 947 | ...re = |texte: &str, taille: f32, police: &str| -> Vec2 {
+     |         ------------------------------------------------ takes 3 arguments
+...
+1014 | ...    } else if let Some(i) = self.forme_sous(p, tol, &mesure) {
+     |                                                        ^^^^^^^ expected closure that takes 2 arguments
+     |
+     = note: required for the cast from `&{closure@src/editeur.rs:947:22: 947:70}` to `&dyn for<'a> Fn(&'a str, f32) -> eframe::egui::Vec2`
+
+error[E0593]: closure is expected to take 2 arguments, but it takes 3 arguments
+    --> src/editeur.rs:1043:73
+     |
+ 947 | ... = |texte: &str, taille: f32, police: &str| -> Vec2 {
+     |       ------------------------------------------------ takes 3 arguments
+...
+1043 | ...      } else if let Some(i) = self.forme_sous(p, tol, &mesure).filt...
+     |                                                          ^^^^^^^ expected closure that takes 2 arguments
+     |
+     = note: required for the cast from `&{closure@src/editeur.rs:947:22: 947:70}` to `&dyn for<'a> Fn(&'a str, f32) -> eframe::egui::Vec2`
+
+error[E0593]: closure is expected to take 2 arguments, but it takes 3 arguments
+    --> src/editeur.rs:1116:60
+     |
+ 947 |         let mesure = |texte: &str, taille: f32, police: &str| -> Vec2 {
+     |                      ------------------------------------------------ takes 3 arguments
+...
+1116 |                         let sous = self.forme_sous(p, tol, &mesure);
+     |                                                            ^^^^^^^ expected closure that takes 2 arguments
+     |
+     = note: required for the cast from `&{closure@src/editeur.rs:947:22: 947:70}` to `&dyn for<'a> Fn(&'a str, f32) -> eframe::egui::Vec2`
+
+error[E0593]: closure is expected to take 2 arguments, but it takes 3 arguments
+    --> src/editeur.rs:1152:66
+     |
+ 947 | ...sure = |texte: &str, taille: f32, police: &str| -> Vec2 {
+     |           ------------------------------------------------ takes 3 arguments
+...
+1152 | ...          if let Some(i) = self.forme_sous(p, tol, &mesure).filter(...
+     |                                                       ^^^^^^^ expected closure that takes 2 arguments
+     |
+     = note: required for the cast from `&{closure@src/editeur.rs:947:22: 947:70}` to `&dyn for<'a> Fn(&'a str, f32) -> eframe::egui::Vec2`
+
+error[E0593]: closure is expected to take 2 arguments, but it takes 3 arguments
+    --> src/editeur.rs:1171:64
+     |
+ 947 | ...sure = |texte: &str, taille: f32, police: &str| -> Vec2 {
+     |           ------------------------------------------------ takes 3 arguments
+...
+1171 | ...          if self.forme_sous(vers_image(p), tol, &mesure).is_none() {
+     |                                                     ^^^^^^^ expected closure that takes 2 arguments
+     |
+     = note: required for the cast from `&{closure@src/editeur.rs:947:22: 947:70}` to `&dyn for<'a> Fn(&'a str, f32) -> eframe::egui::Vec2`
+
+warning: falling back to `f32` as the trait bound `f32: From<f64>` is not satisfied
+    --> src/editeur.rs:1188:65
+     |
+1188 | ...:new(1.5, theme::ACCENT));
+     |         ^^^ help: explicitly specify the type as `f32`: `1.5_f32`
+--
+error: could not compile `capto` (bin "capto") due to 6 previous errors; 28 warnings emitted

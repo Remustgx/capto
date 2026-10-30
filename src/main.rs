@@ -1,0 +1,117 @@
+//! Capto — capture d'écran façon Screenpresso.
+
+mod app;
+mod bibliotheque;
+mod bureau;
+mod capture;
+mod editeur;
+mod effets;
+mod icones;
+mod ipc;
+mod montage;
+mod polices;
+mod projet;
+mod raccourci;
+mod reglages;
+mod rendu;
+mod securite;
+mod selection;
+mod son;
+mod sortie;
+mod theme;
+mod video;
+mod webcam;
+
+use capture::ModeCapture;
+use eframe::egui;
+
+fn main() -> eframe::Result {
+    // Options :
+    //   --zone / --fenetre / --ecran   lance une capture (touche Impr. écran)
+    //   --principale                   démarre sur la grande fenêtre
+    let args: Vec<String> = std::env::args().skip(1).collect();
+
+    // Pour le paquet .deb : écrit le logo en PNG et s'arrête.
+    if let [option, chemin, ..] = args.as_slice() {
+        if option == "--logo" {
+            if let Err(e) = rendu::logo(256).save(chemin) {
+                eprintln!("Logo : {e}");
+                std::process::exit(1);
+            }
+            return Ok(());
+        }
+    }
+    let commande = args
+        .iter()
+        .find_map(|a| a.strip_prefix("--").and_then(ModeCapture::depuis_texte));
+    let principale = args.iter().any(|a| a == "--principale");
+
+    // Déjà lancée ? On lui passe la commande et on s'arrête là.
+    let message = match commande {
+        Some(ModeCapture::Zone) => "zone",
+        Some(ModeCapture::Fenetre) => "fenetre",
+        Some(ModeCapture::Ecran) => "ecran",
+        Some(ModeCapture::Video) => "video",
+        None => "afficher",
+    };
+    if ipc::envoyer(message) {
+        return Ok(());
+    }
+    // Un seul Capto à la fois, garanti par un verrou : si un autre est en
+    // train de démarrer, on attend qu'il réponde au lieu d'en ouvrir un second.
+    let _verrou = match ipc::verrouiller() {
+        ipc::Instance::DejaLancee => {
+            for _ in 0..25 {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                if ipc::envoyer(message) {
+                    return Ok(());
+                }
+            }
+            eprintln!("Capto est déjà ouvert.");
+            return Ok(());
+        }
+        ipc::Instance::Premiere(f) => Some(f),
+        ipc::Instance::Inconnue => None,
+    };
+    let ecouteur = ipc::reserver();
+
+    // Wayland interdit à une appli de se mettre « toujours au premier plan ».
+    // On passe donc par XWayland (fourni avec Ubuntu), qui l'autorise.
+    // La capture, elle, passe toujours par le portail GNOME.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("DISPLAY").is_some() {
+        std::env::remove_var("WAYLAND_DISPLAY");
+    }
+
+    bureau::installer_lanceur_en_arriere_plan();
+
+    // La fenêtre racine est toujours le widget (languette en haut de l'écran).
+    // La grande fenêtre s'ouvre à côté : au lancement normal, ou à la demande.
+    let fenetre_ouverte = principale || commande.is_none();
+    let viewport = egui::ViewportBuilder::default()
+        .with_title(app::NOM)
+        .with_app_id("capto")
+        .with_icon(app::icone_app())
+        .with_transparent(true)
+        .with_inner_size(app::WIDGET_REPLIE)
+        .with_decorations(false)
+        .with_window_level(egui::WindowLevel::AlwaysOnTop);
+
+    let options = eframe::NativeOptions {
+        viewport,
+        ..Default::default()
+    };
+
+    eframe::run_native(
+        app::NOM,
+        options,
+        Box::new(move |cc| {
+            Ok(Box::new(app::App::new(
+                cc,
+                fenetre_ouverte,
+                commande,
+                ecouteur,
+            )))
+        }),
+    )
+}
