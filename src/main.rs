@@ -78,9 +78,24 @@ fn main() -> eframe::Result {
     // Wayland interdit à une appli de se mettre « toujours au premier plan ».
     // On passe donc par XWayland (fourni avec Ubuntu), qui l'autorise.
     // La capture, elle, passe toujours par le portail GNOME.
+    // Depuis GNOME 50, XWayland ne démarre qu'à la demande : lancé par un
+    // raccourci ou au démarrage de la session, Capto peut ne pas avoir de
+    // DISPLAY. On cherche alors l'écran X11 de la session (/tmp/.X11-unix/X0…)
+    // ; s'y connecter suffit à réveiller XWayland.
     #[cfg(target_os = "linux")]
-    if std::env::var_os("DISPLAY").is_some() {
-        std::env::remove_var("WAYLAND_DISPLAY");
+    {
+        if std::env::var_os("DISPLAY").is_none() {
+            if let Some(n) = premier_ecran_x11() {
+                std::env::set_var("DISPLAY", format!(":{n}"));
+            }
+        }
+        if std::env::var_os("DISPLAY").is_some() {
+            std::env::remove_var("WAYLAND_DISPLAY");
+        } else {
+            eprintln!(
+                "Capto : XWayland introuvable, le widget ne pourra pas rester au premier plan."
+            );
+        }
     }
 
     bureau::installer_lanceur_en_arriere_plan();
@@ -89,7 +104,7 @@ fn main() -> eframe::Result {
     // La grande fenêtre s'ouvre à côté : au lancement normal, ou à la demande.
     let fenetre_ouverte = principale || commande.is_none();
     let viewport = egui::ViewportBuilder::default()
-        .with_title(app::NOM)
+        .with_title(app::TITRE_WIDGET)
         .with_app_id("capto")
         .with_icon(app::icone_app())
         .with_transparent(true)
@@ -114,4 +129,14 @@ fn main() -> eframe::Result {
             )))
         }),
     )
+}
+
+/// Le plus petit numéro d'écran X11 disponible (/tmp/.X11-unix/X0 → 0).
+#[cfg(target_os = "linux")]
+fn premier_ecran_x11() -> Option<u32> {
+    std::fs::read_dir("/tmp/.X11-unix")
+        .ok()?
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.strip_prefix('X')?.parse().ok())
+        .min()
 }

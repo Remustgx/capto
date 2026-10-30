@@ -29,6 +29,9 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 pub const NOM: &str = "Capto";
+/// Titre (unique) de la fenêtre du widget : sert à la retrouver pour la
+/// garder au premier plan.
+pub const TITRE_WIDGET: &str = "Capto widget";
 
 type ResultatCapture = Result<RgbaImage, String>;
 
@@ -207,6 +210,16 @@ impl App {
         raccourci::actualiser_en_arriere_plan();
         effets::mettre_a_jour_en_arriere_plan();
         crate::securite::resserrer_existants();
+        // GNOME 50 ignore le « toujours au premier plan » envoyé à la création
+        // de la fenêtre : on le redemande via wmctrl, au démarrage puis
+        // toutes les 30 s (sans rien redessiner, donc sans clignotement).
+        std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_millis(1500));
+            loop {
+                demander_premier_plan();
+                std::thread::sleep(Duration::from_secs(30));
+            }
+        });
 
         // Les captures déjà sur le disque.
         let fichiers = bibliotheque::lister();
@@ -1220,6 +1233,7 @@ impl App {
             egui::ViewportId::ROOT,
             egui::ViewportCommand::WindowLevel(egui::WindowLevel::AlwaysOnTop),
         );
+        demander_premier_plan();
         self.dernier_rappel_devant = Instant::now();
     }
 
@@ -1279,7 +1293,9 @@ impl App {
         if !self.widget_place {
             if let Some(m) = ctx.input(|i| i.viewport().monitor_size) {
                 self.widget_centre_x = m.x / 2.0;
-                self.widget_haut = 0.0;
+                // Juste sous la barre du haut de GNOME : depuis GNOME 50,
+                // elle passe par-dessus le widget s'il est collé en haut.
+                self.widget_haut = haut_barre_gnome(ctx.pixels_per_point());
                 self.widget_place = true;
                 self.placer_widget(ctx);
             }
@@ -2779,4 +2795,51 @@ fn carte_video(ui: &mut egui::Ui, v: &Video, choisie: bool) -> egui::Response {
         }
     }
     rep.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Hauteur de la barre du haut de GNOME, en points : lue dans la « zone de
+/// travail » que GNOME publie (_NET_WORKAREA), sinon 32 (sa hauteur habituelle).
+fn haut_barre_gnome(pixels_par_point: f32) -> f32 {
+    #[cfg(target_os = "linux")]
+    {
+        let sortie = std::process::Command::new("xprop")
+            .args(["-root", "-notype", "_NET_WORKAREA"])
+            .stderr(std::process::Stdio::null())
+            .output();
+        if let Ok(s) = sortie {
+            // « _NET_WORKAREA = 0, 32, 1920, 1048, … » : le 2e nombre.
+            let texte = String::from_utf8_lossy(&s.stdout);
+            let y = texte
+                .split('=')
+                .nth(1)
+                .and_then(|v| v.split(',').nth(1))
+                .and_then(|v| v.trim().parse::<f32>().ok());
+            if let Some(y) = y.filter(|y| *y > 0.0) {
+                return (y / pixels_par_point.max(0.5)).clamp(0.0, 120.0);
+            }
+        }
+        32.0
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pixels_par_point;
+        0.0
+    }
+}
+
+/// Demande à GNOME de garder le widget devant toutes les fenêtres et sur
+/// tous les bureaux, comme le fait `wmctrl` (que GNOME 50 écoute, lui).
+fn demander_premier_plan() {
+    #[cfg(target_os = "linux")]
+    std::thread::spawn(|| {
+        use std::process::{Command, Stdio};
+        for proprietes in ["add,above,sticky", "add,skip_taskbar,skip_pager"] {
+            let _ = Command::new("wmctrl")
+                .args(["-F", "-r", TITRE_WIDGET, "-b", proprietes])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    });
 }

@@ -48,7 +48,7 @@ Section: graphics
 Priority: optional
 Architecture: ${ARCH}
 Installed-Size: ${TAILLE}
-Depends: ffmpeg, gstreamer1.0-tools, gstreamer1.0-pipewire, xdg-desktop-portal-gnome | xdg-desktop-portal, libgtk-3-0 | libgtk-3-0t64, acl
+Depends: wmctrl, ffmpeg, gstreamer1.0-tools, gstreamer1.0-pipewire, xdg-desktop-portal-gnome | xdg-desktop-portal, libgtk-3-0 | libgtk-3-0t64, acl
 Recommends: gnome-session-canberra, pulseaudio-utils
 Maintainer: Rémi <remustgx@gmail.com>
 Description: Capture d'écran façon Screenpresso

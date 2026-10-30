@@ -69,7 +69,7 @@ cargo run --release -- --zone       # capture de zone (lance Capto si besoin)
 - **Pause / Reprendre** dans la barre rouge : la vidéo reprend sans trou, le son
   du micro est coupé en même temps que l'image.
 - Paquets nécessaires (une seule fois) :
-  `sudo apt install ffmpeg gstreamer1.0-tools gstreamer1.0-pipewire`
+  `sudo apt install wmctrl ffmpeg gstreamer1.0-tools gstreamer1.0-pipewire`
 
 **Éditeur** (s'ouvre après chaque capture)
 - Outils : Sélection (V), Flèche (A), Forme (R), Bulle (U), Surligneur (H),
