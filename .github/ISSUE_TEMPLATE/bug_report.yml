@@ -1,0 +1,59 @@
+name: Bug report / Signaler un bug
+description: Something in Capto does not work / Quelque chose ne marche pas dans Capto
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time! / Merci de prendre le temps !
+        You can write in English or French. / Tu peux écrire en anglais ou en français.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happens? / Que se passe-t-il ?
+      description: The problem, and where (widget, editor, video, settings…). / Le problème, et où (widget, éditeur, vidéo, réglages…).
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / Étapes pour reproduire
+      placeholder: |
+        1. Click … / Cliquer sur …
+        2. …
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result / Résultat attendu
+  - type: input
+    id: version
+    attributes:
+      label: Capto version / Version de Capto
+      description: Shown in the update banner, or in the installer name. / Visible dans la bannière de mise à jour, ou le nom de l'installeur.
+      placeholder: "0.9.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: System / Système
+      options:
+        - Ubuntu (GNOME, Wayland)
+        - Ubuntu (other / autre)
+        - Windows 11
+        - Windows 10
+        - Other / Autre
+    validations:
+      required: true
+  - type: textarea
+    id: images
+    attributes:
+      label: Screenshots or video (optional) / Captures ou vidéo (optionnel)
+      description: Drop files here. / Glisse les fichiers ici.
+  - type: textarea
+    id: log
+    attributes:
+      label: Logs (optional) / Journaux (optionnel)
+      description: 'For video problems: ffmpeg.log in ~/.cache/capto (Ubuntu) or %LOCALAPPDATA%\capto (Windows). / Pour la vidéo : ffmpeg.log dans ces mêmes dossiers.'
+      render: text
