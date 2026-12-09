@@ -21,18 +21,20 @@ mod imp {
     ];
 
     /// (sous-chemin, nom affiché dans GNOME, option de Capto)
-    const ACTIONS: [(&str, &str, &str); 4] = [
-        ("capto", "Capto (zone)", "--zone"),
-        ("capto-ecran", "Capto (écran)", "--ecran"),
-        ("capto-fenetre", "Capto (fenêtre)", "--fenetre"),
-        ("capto-video", "Capto (vidéo)", "--video"),
-    ];
+    fn actions() -> [(&'static str, &'static str, &'static str); 4] {
+        [
+            ("capto", t!("Capto (zone)", "Capto (area)"), "--zone"),
+            ("capto-ecran", t!("Capto (écran)", "Capto (screen)"), "--ecran"),
+            ("capto-fenetre", t!("Capto (fenêtre)", "Capto (window)"), "--fenetre"),
+            ("capto-video", t!("Capto (vidéo)", "Capto (video)"), "--video"),
+        ]
+    }
 
     pub(crate) fn gsettings(args: &[&str]) -> Result<String, String> {
         let sortie = Command::new("gsettings")
             .args(args)
             .output()
-            .map_err(|e| format!("gsettings introuvable : {e}"))?;
+            .map_err(|e| tf!("gsettings introuvable : {e}", "gsettings not found: {e}"))?;
         if sortie.status.success() {
             Ok(String::from_utf8_lossy(&sortie.stdout).trim().to_string())
         } else {
@@ -71,7 +73,7 @@ mod imp {
     fn exe() -> Result<String, String> {
         std::env::current_exe()
             .map(|e| e.display().to_string())
-            .map_err(|e| format!("Exécutable introuvable : {e}"))
+            .map_err(|e| tf!("Exécutable introuvable : {e}", "Executable not found: {e}"))
     }
 
     pub fn installer(r: &Raccourcis) -> Result<String, String> {
@@ -106,12 +108,12 @@ mod imp {
             liste_gv(&gsettings(&["get", SCHEMA, "custom-keybindings"])?)
                 .into_iter()
                 .filter(|c| !ANCIENS.iter().any(|a| c.ends_with(a)))
-                .filter(|c| !ACTIONS.iter().any(|(id, ..)| *c == chemin(id)))
+                .filter(|c| !actions().iter().any(|(id, ..)| *c == chemin(id)))
                 .collect();
 
         // 3. Décrire chaque raccourci de Capto.
         let mut installes = Vec::new();
-        for ((id, nom, option), touche) in ACTIONS.iter().zip(touches) {
+        for ((id, nom, option), touche) in actions().iter().zip(touches) {
             let touche = touche.trim();
             if touche.is_empty() {
                 continue;
@@ -130,9 +132,9 @@ mod imp {
         gsettings(&["set", SCHEMA, "custom-keybindings", &liste])?;
 
         Ok(if installes.is_empty() {
-            "Raccourcis retirés.".to_string()
+            t!("Raccourcis retirés.", "Shortcuts removed.").to_string()
         } else {
-            format!("Raccourcis actifs : {}", installes.join(", "))
+            tf!("Raccourcis actifs : {}", "Active shortcuts: {}", installes.join(", "))
         })
     }
 
@@ -151,7 +153,7 @@ mod imp {
             .map(|_| ());
         }
         let exe = exe()?;
-        for (id, _, option) in ACTIONS {
+        for (id, _, option) in actions() {
             if !liste.contains(&chemin(id)) {
                 continue;
             }
@@ -245,7 +247,7 @@ mod win {
         GESTIONNAIRE.with(|g| {
             let mut g = g.borrow_mut();
             if g.is_none() {
-                let m = GlobalHotKeyManager::new().map_err(|e| format!("Raccourcis : {e}"))?;
+                let m = GlobalHotKeyManager::new().map_err(|e| tf!("Raccourcis : {e}", "Shortcuts: {e}"))?;
                 *g = Some((m, Vec::new()));
             }
             let (gestionnaire, anciens) = g.as_mut().expect("gestionnaire");
@@ -272,23 +274,25 @@ mod win {
                             anciens.push(h);
                             actifs.push(nom);
                         }
-                        Err(_) => erreurs.push(format!("{nom} (déjà pris)")),
+                        Err(_) => erreurs.push(tf!("{nom} (déjà pris)", "{nom} (already taken)")),
                     },
-                    Err(_) => erreurs.push(format!("{nom} (inconnu)")),
+                    Err(_) => erreurs.push(tf!("{nom} (inconnu)", "{nom} (unknown)")),
                 }
             }
             if let Ok(mut c) = COMMANDES.lock() {
                 *c = Some(table);
             }
             let mut message = if actifs.is_empty() {
-                "Aucun raccourci actif.".to_string()
+                t!("Aucun raccourci actif.", "No active shortcuts.").to_string()
             } else {
-                format!("Raccourcis actifs : {}", actifs.join(", "))
+                tf!("Raccourcis actifs : {}", "Active shortcuts: {}", actifs.join(", "))
             };
             if !erreurs.is_empty() {
-                message.push_str(&format!(
+                message.push_str(&tf!(
                     ". Refusés : {}. Pour Impr. écran, désactive dans Windows : Paramètres → \
                      Accessibilité → Clavier → « Utiliser Impr. écran pour la capture ».",
+                    ". Rejected: {}. For Print Screen, turn off in Windows: Settings → \
+                     Accessibility → Keyboard → “Use the Print screen key to open screen capture”.",
                     erreurs.join(", ")
                 ));
             }
@@ -304,7 +308,11 @@ pub fn installer(r: &Raccourcis) -> Result<String, String> {
 
 #[cfg(not(any(target_os = "linux", windows)))]
 pub fn installer(_r: &Raccourcis) -> Result<String, String> {
-    Err("Raccourcis clavier : système non pris en charge".to_string())
+    Err(t!(
+        "Raccourcis clavier : système non pris en charge",
+        "Keyboard shortcuts: system not supported"
+    )
+    .to_string())
 }
 
 /// Au démarrage. Linux : GNOME garde les raccourcis, rien à faire.

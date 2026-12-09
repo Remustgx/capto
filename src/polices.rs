@@ -11,27 +11,40 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 /// (clé, nom affiché, famille cherchée sous Linux, fichier sous Windows)
-const CANDIDATES: [(&str, &str, &str, &str); 9] = [
-    ("ubuntu", "Ubuntu", "Ubuntu", "segoeui.ttf"),
-    ("gras", "Gras", "DejaVu Sans:bold", "arialbd.ttf"),
-    ("serif", "Serif", "DejaVu Serif", "georgia.ttf"),
-    (
-        "serif-gras",
-        "Serif gras",
-        "DejaVu Serif:bold",
-        "georgiab.ttf",
-    ),
-    ("times", "Times", "Liberation Serif", "times.ttf"),
-    (
-        "machine",
-        "Machine à écrire",
-        "DejaVu Sans Mono",
-        "consola.ttf",
-    ),
-    ("bd", "Bande dessinée", "Comic Neue", "comic.ttf"),
-    ("affiche", "Affiche", "Anton", "impact.ttf"),
-    ("plume", "Plume", "Z003", "segoesc.ttf"),
-];
+/// shortcut: noms traduits au chargement, un changement de langue s'applique au prochain lancement.
+fn candidates() -> [(&'static str, &'static str, &'static str, &'static str); 9] {
+    [
+        ("ubuntu", "Ubuntu", "Ubuntu", "segoeui.ttf"),
+        (
+            "gras",
+            t!("Gras", "Bold"),
+            "DejaVu Sans:bold",
+            "arialbd.ttf",
+        ),
+        ("serif", "Serif", "DejaVu Serif", "georgia.ttf"),
+        (
+            "serif-gras",
+            t!("Serif gras", "Serif bold"),
+            "DejaVu Serif:bold",
+            "georgiab.ttf",
+        ),
+        ("times", "Times", "Liberation Serif", "times.ttf"),
+        (
+            "machine",
+            t!("Machine à écrire", "Typewriter"),
+            "DejaVu Sans Mono",
+            "consola.ttf",
+        ),
+        (
+            "bd",
+            t!("Bande dessinée", "Comic"),
+            "Comic Neue",
+            "comic.ttf",
+        ),
+        ("affiche", t!("Affiche", "Poster"), "Anton", "impact.ttf"),
+        ("plume", t!("Plume", "Script"), "Z003", "segoesc.ttf"),
+    ]
+}
 
 struct Interne {
     /// (clé, nom affiché), dans l'ordre du menu. La clé "" = police standard.
@@ -52,12 +65,12 @@ impl Polices {
             .get("Ubuntu-Light")
             .and_then(|d| FontArc::try_from_vec(d.font.to_vec()).ok());
 
-        let mut liste = vec![(String::new(), "Standard".to_string())];
+        let mut liste = vec![(String::new(), t!("Standard", "Default").to_string())];
         let mut donnees = BTreeMap::new();
         let mut fontes = BTreeMap::new();
         let mut fichiers_vus = Vec::new();
 
-        for (cle, nom, famille, fichier_windows) in CANDIDATES {
+        for (cle, nom, famille, fichier_windows) in candidates() {
             let Some(chemin) = trouver(famille, fichier_windows) else {
                 continue;
             };
@@ -114,7 +127,7 @@ impl Polices {
             .liste
             .iter()
             .find(|(c, _)| c == cle)
-            .map_or("Standard", |(_, n)| n.as_str())
+            .map_or(t!("Standard", "Default"), |(_, n)| n.as_str())
     }
 
     /// La fonte pour l'image finale (la standard si la clé est inconnue).

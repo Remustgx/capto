@@ -9,7 +9,7 @@ at the top of the screen. Hover it, pick Area, draw a rectangle, and the
 screenshot opens in an editor where you add arrows, text, blur and so on. It
 also records the screen to MP4 and exports GIFs.
 
-The interface is in French for now.
+The interface is in English or French; it follows your system language, and you can change it in Settings → Appearance.
 
 ![Capto: gallery, editor, trimming a video, settings](docs/tour.gif)
 

@@ -79,7 +79,7 @@ pub fn demarrage_actif() -> bool {
 /// Lance (ou non) Capto en widget à l'ouverture de la session.
 #[cfg(target_os = "linux")]
 pub fn definir_demarrage(actif: bool) -> Result<(), String> {
-    let f = fichier_demarrage().ok_or("dossier ~/.config introuvable")?;
+    let f = fichier_demarrage().ok_or(t!("dossier ~/.config introuvable", "~/.config folder not found"))?;
     if !actif {
         return match std::fs::remove_file(&f) {
             Ok(()) => Ok(()),
@@ -141,7 +141,7 @@ pub fn definir_demarrage(actif: bool) -> Result<(), String> {
     if ok {
         Ok(())
     } else {
-        Err("Impossible de modifier le démarrage de Windows.".to_string())
+        Err(t!("Impossible de modifier le démarrage de Windows.", "Cannot change Windows startup.").to_string())
     }
 }
 
@@ -152,5 +152,5 @@ pub fn demarrage_actif() -> bool {
 
 #[cfg(not(any(target_os = "linux", windows)))]
 pub fn definir_demarrage(_actif: bool) -> Result<(), String> {
-    Err("Système non pris en charge.".to_string())
+    Err(t!("Système non pris en charge.", "Unsupported system.").to_string())
 }

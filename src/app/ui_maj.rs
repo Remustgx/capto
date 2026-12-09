@@ -40,7 +40,7 @@ impl App {
             EtatMaj::Verification(rx) => match rx.try_recv() {
                 // Pas de connexion, dépôt privé… : silence, on réessaiera au prochain démarrage.
                 Ok(Ok(d)) if maj::plus_recente(maj::VERSION, &d.version) => {
-                    self.statut = format!("Nouvelle version de Capto : {}", d.version);
+                    self.statut = tf!("Nouvelle version de Capto : {}", "New Capto version: {}", d.version);
                     self.maj = EtatMaj::Disponible(d);
                 }
                 Ok(_) | Err(TryRecvError::Disconnected) => self.maj = EtatMaj::Rien,
@@ -90,20 +90,21 @@ impl App {
                 ui.horizontal(|ui| match &self.maj {
                     EtatMaj::Disponible(d) => {
                         ui.label(
-                            RichText::new(format!(
+                            RichText::new(tf!(
                                 "Nouvelle version de Capto : {} (tu as {})",
+                                "New Capto version: {} (you have {})",
                                 d.version,
                                 maj::VERSION
                             ))
                             .color(theme::TEXTE),
                         );
-                        if theme::bouton(ui, Icone::Enregistrer, Some("Installer"), Genre::Principal)
-                            .on_hover_text("Télécharge, installe et redémarre Capto")
+                        if theme::bouton(ui, Icone::Enregistrer, Some(t!("Installer", "Install")), Genre::Principal)
+                            .on_hover_text(t!("Télécharge, installe et redémarre Capto", "Downloads, installs and restarts Capto"))
                             .clicked()
                         {
                             installer = true;
                         }
-                        if theme::bouton(ui, Icone::Annuler, Some("Plus tard"), Genre::Normal).clicked() {
+                        if theme::bouton(ui, Icone::Annuler, Some(t!("Plus tard", "Later")), Genre::Normal).clicked() {
                             fermer = true;
                         }
                     }
@@ -118,7 +119,7 @@ impl App {
                     EtatMaj::Message(m) => {
                         ui.add(egui::Label::new(RichText::new(m).color(theme::TEXTE)).wrap());
                         if theme::bouton(ui, Icone::Annuler, None, Genre::Normal)
-                            .on_hover_text("Fermer")
+                            .on_hover_text(t!("Fermer", "Close"))
                             .clicked()
                         {
                             fermer = true;
@@ -140,7 +141,7 @@ impl App {
                 });
                 self.maj = EtatMaj::Installation {
                     rx,
-                    texte: "Préparation…".to_string(),
+                    texte: t!("Préparation…", "Preparing…").to_string(),
                     part: None,
                 };
             }

@@ -54,9 +54,9 @@ impl FormatImage {
 
     pub fn nom(self) -> &'static str {
         match self {
-            FormatImage::Png => "PNG — net, sans perte",
-            FormatImage::Jpg => "JPG — plus léger",
-            FormatImage::Webp => "WebP — pour le web",
+            FormatImage::Png => t!("PNG — net, sans perte", "PNG — sharp, lossless"),
+            FormatImage::Jpg => t!("JPG — plus léger", "JPG — smaller"),
+            FormatImage::Webp => t!("WebP — pour le web", "WebP — for the web"),
         }
     }
 
@@ -97,7 +97,7 @@ pub const EXTENSIONS: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
 pub fn sauvegarder(image: &RgbaImage) -> Result<PathBuf, String> {
     let dossier = dossier_captures();
     std::fs::create_dir_all(&dossier)
-        .map_err(|e| format!("Impossible de créer {} : {e}", dossier.display()))?;
+        .map_err(|e| tf!("Impossible de créer {} : {e}", "Cannot create {}: {e}", dossier.display()))?;
 
     let nom = format!(
         "capture_{}.{}",
@@ -130,7 +130,7 @@ pub fn sauvegarder_sur(image: &RgbaImage, chemin: &Path) -> Result<(), String> {
     } else {
         image.save(chemin)
     };
-    resultat.map_err(|e| format!("Échec de l'enregistrement : {e}"))
+    resultat.map_err(|e| tf!("Échec de l'enregistrement : {e}", "Save failed: {e}"))
 }
 
 pub fn ouvrir_dossier(chemin: &Path) {

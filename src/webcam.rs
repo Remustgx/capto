@@ -50,7 +50,7 @@ impl Bulle {
             .strip_prefix("/dev/video")
             .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
         if !valide {
-            return Err(format!("caméra « {appareil} » non valide"));
+            return Err(tf!("caméra « {appareil} » non valide", "invalid camera “{appareil}”"));
         }
         let taille = taille.clamp(120, 480) / 2 * 2;
         let mut filtre = format!("crop='min(iw,ih)':'min(iw,ih)',scale={taille}:{taille},fps=30");
@@ -73,7 +73,7 @@ impl Bulle {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| format!("ffmpeg introuvable ({e})"))?;
+            .map_err(|e| tf!("ffmpeg introuvable ({e})", "ffmpeg not found ({e})"))?;
 
         let image = Arc::new(Mutex::new(None));
         let erreur = Arc::new(Mutex::new(None));

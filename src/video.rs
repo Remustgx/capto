@@ -84,7 +84,7 @@ impl Enregistrement {
                 Ok(()) => enregistrer(
                     zone, reglages, &sortie, &rx_arret, &tx_msg, &pause_fil, &ctx,
                 ),
-                Err(e) => Err(format!("Impossible de créer le dossier des vidéos : {e}")),
+                Err(e) => Err(tf!("Impossible de créer le dossier des vidéos : {e}", "Can't create the videos folder: {e}")),
             };
             let _ = tx_msg.send(Message::Fini(resultat));
             ctx.request_repaint_of(egui::ViewportId::ROOT);
@@ -211,12 +211,13 @@ pub fn verifier_outils() -> Result<(), String> {
     if manquants.is_empty() {
         Ok(())
     } else if cfg!(target_os = "linux") {
-        Err(format!(
+        Err(tf!(
             "Pour la vidéo, installe : sudo apt install {}",
+            "For video, install: sudo apt install {}",
             manquants.join(" ")
         ))
     } else {
-        Err("Pour la vidéo, installe ffmpeg (et ajoute-le au PATH)".to_string())
+        Err(t!("Pour la vidéo, installe ffmpeg (et ajoute-le au PATH)", "For video, install ffmpeg (and add it to the PATH)").to_string())
     }
 }
 
@@ -319,7 +320,7 @@ fn verifier_resultat(
             detail = fin_du_journal(j);
         }
     }
-    Err(format!("La vidéo n'a pas pu être enregistrée. {detail}"))
+    Err(tf!("La vidéo n'a pas pu être enregistrée. {detail}", "The video couldn't be recorded. {detail}"))
 }
 
 // ───────────────────────── Linux (Wayland) ─────────────────────────
@@ -338,7 +339,7 @@ fn enregistrer(
     use ashpd::desktop::PersistMode;
     use ashpd::WindowIdentifier;
 
-    let err = |e: ashpd::Error| format!("Partage d'écran refusé ou impossible ({e})");
+    let err = |e: ashpd::Error| tf!("Partage d'écran refusé ou impossible ({e})", "Screen sharing refused or unavailable ({e})");
 
     pollster::block_on(async {
         let proxy = Screencast::new().await.map_err(err)?;
@@ -368,7 +369,7 @@ fn enregistrer(
             .streams()
             .first()
             .cloned()
-            .ok_or_else(|| "Aucun écran partagé".to_string())?;
+            .ok_or_else(|| t!("Aucun écran partagé", "No screen shared").to_string())?;
         let fd = proxy.open_pipe_wire_remote(&session).await.map_err(err)?;
 
         // La zone a été choisie sur une capture de tous les écrans : on la
@@ -446,11 +447,11 @@ fn encoder(
         .stdout(Stdio::piped())
         .stderr(erreurs_gst)
         .spawn()
-        .map_err(|e| format!("gst-launch-1.0 introuvable ({e})"))?;
+        .map_err(|e| tf!("gst-launch-1.0 introuvable ({e})", "gst-launch-1.0 not found ({e})"))?;
     let video_gst = gst
         .stdout
         .take()
-        .ok_or_else(|| "Flux vidéo indisponible".to_string())?;
+        .ok_or_else(|| t!("Flux vidéo indisponible", "Video stream unavailable").to_string())?;
 
     // Le micro passe lui aussi par Capto (son brut via un tube nommé), pour
     // être coupé pendant les pauses en même temps que l'image.
@@ -564,7 +565,7 @@ fn encoder(
                 let _ = son.kill();
                 let _ = std::fs::remove_file(tube);
             }
-            return Err(format!("ffmpeg introuvable ({e})"));
+            return Err(tf!("ffmpeg introuvable ({e})", "ffmpeg not found ({e})"));
         }
     };
 
@@ -760,7 +761,7 @@ fn enregistrer(
     while pause.load(Ordering::Relaxed) {
         match arret.recv_timeout(Duration::from_millis(50)) {
             Ok(()) | Err(RecvTimeoutError::Disconnected) => {
-                return Err("Enregistrement annulé".to_string())
+                return Err(t!("Enregistrement annulé", "Recording cancelled").to_string())
             }
             Err(RecvTimeoutError::Timeout) => {}
         }
@@ -794,7 +795,7 @@ fn enregistrer(
         .stdout(Stdio::null())
         .stderr(erreurs_ffmpeg)
         .spawn()
-        .map_err(|e| format!("ffmpeg introuvable ({e})"))?;
+        .map_err(|e| tf!("ffmpeg introuvable ({e})", "ffmpeg not found ({e})"))?;
 
     attendre_arret(arret, &mut ffmpeg);
     // « q » demande à ffmpeg de s'arrêter proprement.

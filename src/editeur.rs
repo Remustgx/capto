@@ -31,42 +31,48 @@ enum Outil {
 }
 
 /// (outil, icône, nom, touche)
-const OUTILS: [(Outil, Icone, &str, egui::Key); 10] = [
-    (Outil::Selection, Icone::Pointeur, "Sélection", egui::Key::V),
-    (Outil::Fleche, Icone::Fleche, "Flèche", egui::Key::A),
-    (Outil::Cadre, Icone::Rectangle, "Forme", egui::Key::R),
-    (Outil::Bulle, Icone::Bulle, "Bulle", egui::Key::U),
+fn outils() -> [(Outil, Icone, &'static str, egui::Key); 10] {
+    [
+    (Outil::Selection, Icone::Pointeur, t!("Sélection", "Select"), egui::Key::V),
+    (Outil::Fleche, Icone::Fleche, t!("Flèche", "Arrow"), egui::Key::A),
+    (Outil::Cadre, Icone::Rectangle, t!("Forme", "Shape"), egui::Key::R),
+    (Outil::Bulle, Icone::Bulle, t!("Bulle", "Callout"), egui::Key::U),
     (
         Outil::Surligneur,
         Icone::Surligneur,
-        "Surligneur",
+        t!("Surligneur", "Highlighter"),
         egui::Key::H,
     ),
-    (Outil::Crayon, Icone::Editer, "Crayon", egui::Key::P),
-    (Outil::Texte, Icone::Texte, "Texte", egui::Key::T),
-    (Outil::Etape, Icone::Etape, "Numéro d'étape", egui::Key::N),
-    (Outil::Flou, Icone::Flou, "Flou", egui::Key::B),
-    (Outil::Recadrer, Icone::Recadrer, "Recadrer", egui::Key::X),
-];
+    (Outil::Crayon, Icone::Editer, t!("Crayon", "Pen"), egui::Key::P),
+    (Outil::Texte, Icone::Texte, t!("Texte", "Text"), egui::Key::T),
+    (Outil::Etape, Icone::Etape, t!("Numéro d'étape", "Step number"), egui::Key::N),
+    (Outil::Flou, Icone::Flou, t!("Flou", "Blur"), egui::Key::B),
+    (Outil::Recadrer, Icone::Recadrer, t!("Recadrer", "Crop"), egui::Key::X),
+    ]
+}
 
-const STYLES_FLECHE: [(StyleFleche, Icone, &str); 6] = [
-    (StyleFleche::Pleine, Icone::Fleche, "Pleine"),
+fn styles_fleche() -> [(StyleFleche, Icone, &'static str); 6] {
+    [
+    (StyleFleche::Pleine, Icone::Fleche, t!("Pleine", "Solid")),
     (StyleFleche::Double, Icone::FlecheDouble, "Double"),
-    (StyleFleche::Ouverte, Icone::FlecheOuverte, "Pointe ouverte"),
+    (StyleFleche::Ouverte, Icone::FlecheOuverte, t!("Pointe ouverte", "Open head")),
     (
         StyleFleche::Pointillee,
         Icone::FlechePointillee,
-        "Pointillée",
+        t!("Pointillée", "Dashed"),
     ),
-    (StyleFleche::Epaisse, Icone::FlecheEpaisse, "Épaisse"),
-    (StyleFleche::Ligne, Icone::Ligne, "Trait"),
-];
+    (StyleFleche::Epaisse, Icone::FlecheEpaisse, t!("Épaisse", "Thick")),
+    (StyleFleche::Ligne, Icone::Ligne, t!("Trait", "Line")),
+    ]
+}
 
-const STYLES_CADRE: [(StyleCadre, Icone, &str); 3] = [
+fn styles_cadre() -> [(StyleCadre, Icone, &'static str); 3] {
+    [
     (StyleCadre::Rectangle, Icone::Rectangle, "Rectangle"),
-    (StyleCadre::Arrondi, Icone::Arrondi, "Coins arrondis"),
+    (StyleCadre::Arrondi, Icone::Arrondi, t!("Coins arrondis", "Rounded corners")),
     (StyleCadre::Ellipse, Icone::Ellipse, "Ellipse"),
-];
+    ]
+}
 
 const PALETTE: [Color32; 7] = [
     Color32::from_rgb(235, 64, 52),
@@ -596,7 +602,7 @@ impl Editeur {
         }
 
         // Une lettre seule = choisir un outil.
-        for (outil, _, _, touche) in OUTILS {
+        for (outil, _, _, touche) in outils() {
             if ctx.input(|i| i.modifiers.is_none() && i.key_pressed(touche)) {
                 self.outil = outil;
                 self.selection = None;
@@ -614,7 +620,7 @@ impl Editeur {
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    for (outil, icone, nom, touche) in OUTILS {
+                    for (outil, icone, nom, touche) in outils() {
                         let genre = if self.outil == outil {
                             Genre::Actif
                         } else {
@@ -633,7 +639,7 @@ impl Editeur {
                         if theme::bouton(
                             ui,
                             Icone::Enregistrer,
-                            Some("Enregistrer"),
+                            Some(t!("Enregistrer", "Save")),
                             Genre::Principal,
                         )
                         .on_hover_text("Ctrl+S")
@@ -643,12 +649,12 @@ impl Editeur {
                             self.modifie = false;
                         }
                         if theme::bouton(ui, Icone::Dossier, None, Genre::Normal)
-                            .on_hover_text("Enregistrer sous…")
+                            .on_hover_text(t!("Enregistrer sous…", "Save as…"))
                             .clicked()
                         {
                             *action = Action::EnregistrerSous(self.composer());
                         }
-                        if theme::bouton(ui, Icone::Copier, Some("Copier"), Genre::Normal)
+                        if theme::bouton(ui, Icone::Copier, Some(t!("Copier", "Copy")), Genre::Normal)
                             .on_hover_text("Ctrl+C")
                             .clicked()
                         {
@@ -656,14 +662,14 @@ impl Editeur {
                         }
                         theme::separateur(ui);
                         if theme::bouton(ui, Icone::Annuler, None, Genre::Normal)
-                            .on_hover_text("Annuler (Ctrl+Z)")
+                            .on_hover_text(t!("Annuler (Ctrl+Z)", "Undo (Ctrl+Z)"))
                             .clicked()
                         {
                             self.annuler();
                         }
                         if self.selection.is_some()
                             && theme::bouton(ui, Icone::Corbeille, None, Genre::Normal)
-                                .on_hover_text("Supprimer la forme (Suppr)")
+                                .on_hover_text(t!("Supprimer la forme (Suppr)", "Delete shape (Del)"))
                                 .clicked()
                         {
                             self.supprimer_selection();
@@ -714,12 +720,12 @@ impl Editeur {
                     match contexte {
                         Contexte::Fleche | Contexte::Cadre | Contexte::Trait => {
                             theme::separateur(ui);
-                            ui.label(theme::discret("Trait"));
+                            ui.label(theme::discret(t!("Trait", "Stroke")));
                             choix_tailles(ui, &EPAISSEURS, &mut self.epaisseur, false);
                         }
                         Contexte::Surligneur => {
                             theme::separateur(ui);
-                            ui.label(theme::discret("Largeur"));
+                            ui.label(theme::discret(t!("Largeur", "Width")));
                             choix_tailles(
                                 ui,
                                 &EPAISSEURS_SURLIGNEUR,
@@ -728,8 +734,8 @@ impl Editeur {
                             );
                             theme::separateur(ui);
                             for (libre, icone, nom) in [
-                                (true, Icone::Gribouillis, "À main levée"),
-                                (false, Icone::SurligneurZone, "Zone rectangulaire"),
+                                (true, Icone::Gribouillis, t!("À main levée", "Freehand")),
+                                (false, Icone::SurligneurZone, t!("Zone rectangulaire", "Rectangle area")),
                             ] {
                                 let genre = if self.surligneur_libre == libre {
                                     Genre::Actif
@@ -747,7 +753,7 @@ impl Editeur {
                         }
                         Contexte::Texte => {
                             theme::separateur(ui);
-                            ui.label(theme::discret("Taille"));
+                            ui.label(theme::discret(t!("Taille", "Size")));
                             choix_tailles(ui, &TAILLES, &mut self.taille_texte, true);
                             theme::separateur(ui);
                             let polices = self.polices.clone();
@@ -766,7 +772,7 @@ impl Editeur {
                                     }
                                 })
                                 .response
-                                .on_hover_text("Police");
+                                .on_hover_text(t!("Police", "Font"));
                         }
                         _ => {}
                     }
@@ -774,7 +780,7 @@ impl Editeur {
                     match contexte {
                         Contexte::Fleche => {
                             theme::separateur(ui);
-                            for (style, icone, nom) in STYLES_FLECHE {
+                            for (style, icone, nom) in styles_fleche() {
                                 let genre = if self.style_fleche == style {
                                     Genre::Actif
                                 } else {
@@ -790,7 +796,7 @@ impl Editeur {
                         }
                         Contexte::Cadre => {
                             theme::separateur(ui);
-                            for (style, icone, nom) in STYLES_CADRE {
+                            for (style, icone, nom) in styles_cadre() {
                                 let genre = if self.style_cadre == style {
                                     Genre::Actif
                                 } else {
@@ -808,8 +814,8 @@ impl Editeur {
                             } else {
                                 Genre::Normal
                             };
-                            if theme::bouton(ui, Icone::Rempli, Some("Rempli"), genre)
-                                .on_hover_text("Forme pleine (pour masquer)")
+                            if theme::bouton(ui, Icone::Rempli, Some(t!("Rempli", "Filled")), genre)
+                                .on_hover_text(t!("Forme pleine (pour masquer)", "Filled shape (to hide content)"))
                                 .clicked()
                             {
                                 self.rempli = !self.rempli;
@@ -819,11 +825,11 @@ impl Editeur {
                     }
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.menu_button("Redimensionner", |ui| {
+                        ui.menu_button(t!("Redimensionner", "Resize"), |ui| {
                             ui.add(
                                 egui::Slider::new(&mut self.echelle, 10.0..=200.0)
                                     .suffix(" %")
-                                    .text("Échelle"),
+                                    .text(t!("Échelle", "Scale")),
                             );
                             let (w, h) = self.taille_redimensionnee();
                             ui.label(theme::discret(format!(
@@ -831,16 +837,16 @@ impl Editeur {
                                 self.base.width(),
                                 self.base.height()
                             )));
-                            if ui.button("Appliquer").clicked() {
+                            if ui.button(t!("Appliquer", "Apply")).clicked() {
                                 self.redimensionner();
                                 ui.close_menu();
                             }
                         });
-                        ui.menu_button("Effets", |ui| {
-                            ui.checkbox(&mut self.effets.ombre, "Ombre portée");
-                            ui.checkbox(&mut self.effets.coins, "Coins arrondis");
-                            ui.checkbox(&mut self.effets.bordure, "Bordure");
-                            ui.checkbox(&mut self.effets.dechire, "Papier déchiré");
+                        ui.menu_button(t!("Effets", "Effects"), |ui| {
+                            ui.checkbox(&mut self.effets.ombre, t!("Ombre portée", "Drop shadow"));
+                            ui.checkbox(&mut self.effets.coins, t!("Coins arrondis", "Rounded corners"));
+                            ui.checkbox(&mut self.effets.bordure, t!("Bordure", "Border"));
+                            ui.checkbox(&mut self.effets.dechire, t!("Papier déchiré", "Torn paper"));
                         });
                     });
                 });
@@ -898,23 +904,23 @@ impl Editeur {
             )
             .show(ctx, |ui| {
                 let aide = if self.saisie.is_some() {
-                    "Entrée : nouvelle ligne · Ctrl+Entrée ou ✔ : valider · Échap ou ✕ : annuler"
+                    t!("Entrée : nouvelle ligne · Ctrl+Entrée ou ✔ : valider · Échap ou ✕ : annuler", "Enter: new line · Ctrl+Enter or ✔: confirm · Esc or ✕: cancel")
                 } else if self.selection.is_some() {
-                    "Glisser pour déplacer · poignées pour redimensionner · Suppr pour effacer · Échap pour désélectionner"
+                    t!("Glisser pour déplacer · poignées pour redimensionner · Suppr pour effacer · Échap pour désélectionner", "Drag to move · handles to resize · Del to delete · Esc to deselect")
                 } else {
                     match self.outil {
-                        Outil::Selection => "Cliquer sur une annotation pour la modifier",
-                        Outil::Fleche => "Glisser pour tracer une flèche · clic sur une annotation pour la modifier",
-                        Outil::Cadre => "Glisser pour tracer la forme",
-                        Outil::Bulle => "Glisser (ou cliquer) pour poser une bulle, puis écrire dedans",
+                        Outil::Selection => t!("Cliquer sur une annotation pour la modifier", "Click an annotation to edit it"),
+                        Outil::Fleche => t!("Glisser pour tracer une flèche · clic sur une annotation pour la modifier", "Drag to draw an arrow · click an annotation to edit it"),
+                        Outil::Cadre => t!("Glisser pour tracer la forme", "Drag to draw the shape"),
+                        Outil::Bulle => t!("Glisser (ou cliquer) pour poser une bulle, puis écrire dedans", "Drag (or click) to place a callout, then type in it"),
                         Outil::Surligneur => {
-                            "Glisser pour surligner (main levée ou zone : barre du dessous)"
+                            t!("Glisser pour surligner (main levée ou zone : barre du dessous)", "Drag to highlight (freehand or area: bar below)")
                         }
-                        Outil::Crayon => "Glisser pour dessiner à main levée",
-                        Outil::Texte => "Cliquer pour écrire · double-clic sur un texte pour le modifier",
-                        Outil::Etape => "Cliquer pour poser le numéro suivant",
-                        Outil::Flou => "Glisser sur ce qui doit rester secret",
-                        Outil::Recadrer => "Glisser pour garder seulement cette zone",
+                        Outil::Crayon => t!("Glisser pour dessiner à main levée", "Drag to draw freehand"),
+                        Outil::Texte => t!("Cliquer pour écrire · double-clic sur un texte pour le modifier", "Click to type · double-click a text to edit it"),
+                        Outil::Etape => t!("Cliquer pour poser le numéro suivant", "Click to place the next number"),
+                        Outil::Flou => t!("Glisser sur ce qui doit rester secret", "Drag over what must stay hidden"),
+                        Outil::Recadrer => t!("Glisser pour garder seulement cette zone", "Drag to keep only this area"),
                     }
                 };
                 ui.horizontal(|ui| {
@@ -1290,12 +1296,12 @@ impl Editeur {
                                         .desired_width(largeur)
                                         .desired_rows(1)
                                         .frame(false)
-                                        .hint_text("Écris ici…"),
+                                        .hint_text(t!("Écris ici…", "Type here…")),
                                 );
                                 let ok = theme::bouton(ui, Icone::Valider, None, Genre::Principal)
-                                    .on_hover_text("Valider (Ctrl+Entrée)");
+                                    .on_hover_text(t!("Valider (Ctrl+Entrée)", "Confirm (Ctrl+Enter)"));
                                 let non = theme::bouton(ui, Icone::Fermer, None, Genre::Normal)
-                                    .on_hover_text("Annuler (Échap)");
+                                    .on_hover_text(t!("Annuler (Échap)", "Cancel (Esc)"));
 
                                 let (ctrl_entree, echap) = ui.input(|i| {
                                     (

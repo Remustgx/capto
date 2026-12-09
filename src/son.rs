@@ -12,7 +12,7 @@ const FREQUENCE: u32 = 48_000;
 /// Dossier privé ~/.cache/capto (jamais /tmp : un autre compte pourrait y
 /// poser un lien piégé à la place de nos fichiers).
 fn dossier() -> Result<PathBuf, String> {
-    crate::securite::dossier_cache().ok_or_else(|| "Dossier ~/.cache introuvable".to_string())
+    crate::securite::dossier_cache().ok_or_else(|| t!("Dossier ~/.cache introuvable", "~/.cache folder not found").to_string())
 }
 
 /// En-tête WAV + échantillons 16 bits mono.
@@ -87,7 +87,7 @@ fn jouer(fichier: &Path) -> Result<&'static str, String> {
             .status()
             .is_ok_and(|s| s.success());
         if ok {
-            return Ok("le lecteur de Windows");
+            return Ok(t!("le lecteur de Windows", "the Windows player"));
         }
     }
     let lecteurs: [(&'static str, &[&str]); 4] = [
@@ -109,14 +109,18 @@ fn jouer(fichier: &Path) -> Result<&'static str, String> {
             return Ok(programme);
         }
     }
-    Err("Aucun lecteur de son n'a fonctionné (pw-play, paplay, aplay, ffplay).".to_string())
+    Err(t!(
+        "Aucun lecteur de son n'a fonctionné (pw-play, paplay, aplay, ffplay).",
+        "No sound player worked (pw-play, paplay, aplay, ffplay)."
+    )
+    .to_string())
 }
 
 fn fichier_declencheur() -> Result<PathBuf, String> {
     let f = dossier()?.join("declencheur.wav");
     let contenu = wav(&declencheur());
     if std::fs::read(&f).ok().as_deref() != Some(contenu.as_slice()) {
-        std::fs::write(&f, contenu).map_err(|e| format!("Son : {e}"))?;
+        std::fs::write(&f, contenu).map_err(|e| tf!("Son : {e}", "Sound: {e}"))?;
     }
     Ok(f)
 }
@@ -134,8 +138,9 @@ pub fn jouer_declencheur() {
 pub fn tester_declencheur() -> Result<String, String> {
     let f = fichier_declencheur()?;
     let lecteur = jouer(&f)?;
-    Ok(format!(
-        "Son joué avec {lecteur}. Rien entendu ? Vérifie le volume et la sortie dans Paramètres → Son."
+    Ok(tf!(
+        "Son joué avec {lecteur}. Rien entendu ? Vérifie le volume et la sortie dans Paramètres → Son.",
+        "Played with {lecteur}. Heard nothing? Check the volume and output in Settings → Sound."
     ))
 }
 
@@ -143,7 +148,11 @@ pub fn tester_declencheur() -> Result<String, String> {
 /// niveau, puis fait réécouter.
 pub fn tester_micro() -> Result<String, String> {
     if cfg!(windows) {
-        return Err("Le test du micro arrive bientôt sous Windows.".to_string());
+        return Err(t!(
+            "Le test du micro arrive bientôt sous Windows.",
+            "Microphone test is coming soon on Windows."
+        )
+        .to_string());
     }
     let f = dossier()?.join("test-micro.wav");
     let _ = std::fs::remove_file(&f);
@@ -170,14 +179,15 @@ pub fn tester_micro() -> Result<String, String> {
         .arg(&f)
         .stdin(Stdio::null())
         .output()
-        .map_err(|e| format!("ffmpeg introuvable ({e})"))?;
+        .map_err(|e| tf!("ffmpeg introuvable ({e})", "ffmpeg not found ({e})"))?;
     if !sortie.status.success() {
-        return Err(format!(
+        return Err(tf!(
             "Micro inaccessible : {}",
+            "Microphone unavailable: {}",
             String::from_utf8_lossy(&sortie.stderr).trim()
         ));
     }
-    let octets = std::fs::read(&f).map_err(|e| format!("Micro : {e}"))?;
+    let octets = std::fs::read(&f).map_err(|e| tf!("Micro : {e}", "Microphone: {e}"))?;
     // Les échantillons suivent le bloc « data » (l'en-tête peut varier).
     let debut = octets
         .windows(4)
@@ -193,21 +203,26 @@ pub fn tester_micro() -> Result<String, String> {
     let niveau = pic as u32 * 100 / i16::MAX as u32;
     if niveau < 2 {
         return Err(
-            "Le micro ne capte rien (niveau 0 %). Vérifie l'entrée et son volume dans \
-             Paramètres → Son, et qu'il n'est pas coupé."
-                .to_string(),
+            t!(
+                "Le micro ne capte rien (niveau 0 %). Vérifie l'entrée et son volume dans \
+                 Paramètres → Son, et qu'il n'est pas coupé.",
+                "The microphone picks up nothing (level 0%). Check the input and its volume in \
+                 Settings → Sound, and that it isn't muted."
+            )
+            .to_string(),
         );
     }
     let ecoute = match jouer(&f) {
-        Ok(_) => "réécoute terminée",
-        Err(_) => "réécoute impossible (aucun lecteur)",
+        Ok(_) => t!("réécoute terminée", "playback done"),
+        Err(_) => t!("réécoute impossible (aucun lecteur)", "playback failed (no player)"),
     };
     let avis = if niveau < 15 {
-        " — un peu faible, monte le volume d'entrée"
+        t!(" — un peu faible, monte le volume d'entrée", " — a bit low, raise the input volume")
     } else {
         ""
     };
-    Ok(format!(
-        "Micro OK : niveau max {niveau} %{avis} ({ecoute})."
+    Ok(tf!(
+        "Micro OK : niveau max {niveau} %{avis} ({ecoute}).",
+        "Microphone OK: peak level {niveau}%{avis} ({ecoute})."
     ))
 }

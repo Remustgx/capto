@@ -120,7 +120,7 @@ fn lancer(programme: &str, args: &[&str]) -> Result<String, String> {
         let e = String::from_utf8_lossy(&sortie.stderr);
         Err(format!(
             "{programme} : {}",
-            e.lines().find(|l| !l.trim().is_empty()).unwrap_or("échec").trim()
+            e.lines().find(|l| !l.trim().is_empty()).unwrap_or(t!("échec", "failed")).trim()
         ))
     }
 }
@@ -140,7 +140,7 @@ pub fn verifier() -> Result<Derniere, String> {
         )
         .map_err(|e2| format!("{e1} / {e2}"))
     })?;
-    lire_reponse(&json).ok_or_else(|| "GitHub : aucune version publiée".to_string())
+    lire_reponse(&json).ok_or_else(|| t!("GitHub : aucune version publiée", "GitHub: no release published").to_string())
 }
 
 /// Ce que le fil d'installation dit à l'interface.
@@ -178,15 +178,15 @@ fn telecharger(
             }
             return Err(format!(
                 "{programme} : {}",
-                err.lines().find(|l| !l.trim().is_empty()).unwrap_or("échec").trim()
+                err.lines().find(|l| !l.trim().is_empty()).unwrap_or(t!("échec", "failed")).trim()
             ));
         }
         let fait = std::fs::metadata(fichier).map_or(0, |m| m.len());
         let mo = |o: u64| o as f64 / 1e6;
         let _ = tx.send(Progres::Etape {
             texte: match total {
-                Some(t) => format!("Téléchargement : {:.1} / {:.1} Mo", mo(fait), mo(t)),
-                None => format!("Téléchargement : {:.1} Mo", mo(fait)),
+                Some(t) => tf!("Téléchargement : {:.1} / {:.1} Mo", "Downloading: {:.1} / {:.1} MB", mo(fait), mo(t)),
+                None => tf!("Téléchargement : {:.1} Mo", "Downloading: {:.1} MB", mo(fait)),
             },
             part: total.filter(|t| *t > 0).map(|t| (fait as f32 / t as f32).min(1.0)),
         });
@@ -198,7 +198,7 @@ fn telecharger(
 fn complet(fichier: &Path, taille: Option<u64>) -> Result<(), String> {
     let recu = std::fs::metadata(fichier).map_or(0, |m| m.len());
     match taille.filter(|n| *n != recu) {
-        Some(n) => Err(format!("téléchargement incomplet : {recu} / {n} octets")),
+        Some(n) => Err(tf!("téléchargement incomplet : {recu} / {n} octets", "incomplete download: {recu} / {n} bytes")),
         None => Ok(()),
     }
 }
@@ -225,11 +225,11 @@ pub fn installer(d: &Derniere, tx: &Sender<Progres>) -> Result<PathBuf, String> 
     let (nom, adresse) = d
         .paquet
         .clone()
-        .ok_or_else(|| format!("pas de paquet pour ce système ({})", suffixe_ici()))?;
+        .ok_or_else(|| tf!("pas de paquet pour ce système ({})", "no package for this system ({})", suffixe_ici()))?;
     // Dans le dossier privé de l'utilisateur, jamais /tmp : un autre compte
     // pourrait y glisser son propre paquet (installé en root pour un .deb).
     let dossier = crate::securite::dossier_cache()
-        .ok_or("dossier ~/.cache introuvable")?
+        .ok_or(t!("dossier ~/.cache introuvable", "~/.cache folder not found"))?
         .join("maj");
     let _ = std::fs::remove_dir_all(&dossier);
     crate::securite::dossier_prive(&dossier).map_err(|e| e.to_string())?;
@@ -248,7 +248,7 @@ pub fn installer(d: &Derniere, tx: &Sender<Progres>) -> Result<PathBuf, String> 
     )
     .or_else(|_| telecharger("curl", &["-fsSL", "-o", &f_txt, &adresse], &fichier, d.taille, tx))?;
     if !fichier.is_file() {
-        return Err(format!("téléchargement raté : {nom}"));
+        return Err(tf!("téléchargement raté : {nom}", "download failed: {nom}"));
     }
     complet(&fichier, d.taille)?;
     let etape = |texte: &str| {
@@ -258,18 +258,18 @@ pub fn installer(d: &Derniere, tx: &Sender<Progres>) -> Result<PathBuf, String> 
         });
     };
     if installation() == Installation::Deb {
-        etape("Installation du paquet (mot de passe demandé)…");
+        etape(t!("Installation du paquet (mot de passe demandé)…", "Installing the package (password required)…"));
         lancer(
             "pkexec",
             &["apt-get", "install", "-y", "--allow-downgrades", &f_txt],
         )?;
         return std::env::current_exe().map_err(|e| e.to_string());
     }
-    etape("Installation…");
+    etape(t!("Installation…", "Installing…"));
     // tar décompresse le .tar.gz partout, et le .zip sous Windows 10+.
     let options = if nom.ends_with(".zip") { "-xf" } else { "-xzf" };
     lancer("tar", &[options, &f_txt, "-C", &d_txt])?;
-    let nouveau = trouver_programme(&dossier).ok_or("programme absent du paquet")?;
+    let nouveau = trouver_programme(&dossier).ok_or(t!("programme absent du paquet", "program missing from the package"))?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     remplacer(&nouveau, &exe)?;
     Ok(exe)
@@ -305,25 +305,25 @@ pub fn aide(erreur: &str) -> String {
     let e = erreur.to_lowercase();
     let a = |mots: &[&str]| mots.iter().any(|m| e.contains(m));
     let pourquoi = if a(&["could not resolve", "failed to connect", "timed out", "unreachable"]) {
-        "Pas de connexion à GitHub : vérifie internet, puis réessaie."
+        t!("Pas de connexion à GitHub : vérifie internet, puis réessaie.", "Can't reach GitHub: check your connection, then try again.")
     } else if a(&["dismissed", "not authorized", "pkexec"]) {
-        "Mot de passe refusé ou fenêtre fermée : réessaie et entre ton mot de passe."
+        t!("Mot de passe refusé ou fenêtre fermée : réessaie et entre ton mot de passe.", "Password refused or window closed: try again and enter your password.")
     } else if a(&["could not get lock", "lock-frontend", "dpkg was interrupted"]) {
-        "Le gestionnaire de paquets est occupé (mise à jour du système) : attends la fin, puis réessaie."
+        t!("Le gestionnaire de paquets est occupé (mise à jour du système) : attends la fin, puis réessaie.", "The package manager is busy (system update): wait for it to finish, then try again.")
     } else if a(&["no space", "os error 28"]) {
-        "Le disque est plein : libère de la place, puis réessaie."
+        t!("Le disque est plein : libère de la place, puis réessaie.", "The disk is full: free up some space, then try again.")
     } else if a(&["permission denied", "access is denied", "os error 13", "os error 5"]) {
-        "Pas le droit de remplacer le programme à cet endroit."
+        t!("Pas le droit de remplacer le programme à cet endroit.", "No permission to replace the program here.")
     } else {
-        "La mise à jour automatique n'a pas marché."
+        t!("La mise à jour automatique n'a pas marché.", "The automatic update failed.")
     };
-    format!("{pourquoi} ({erreur}) Version à installer à la main : {}", page_releases())
+    tf!("{pourquoi} ({erreur}) Version à installer à la main : {}", "{pourquoi} ({erreur}) Install it manually: {}", page_releases())
 }
 
 /// Le message du Capto lancé après une mise à jour.
 pub fn message_reussite() -> Option<String> {
     let de = std::env::var(VARIABLE).ok().filter(|v| v != VERSION)?;
-    Some(format!("Mise à jour réussie : {de} → {VERSION}"))
+    Some(tf!("Mise à jour réussie : {de} → {VERSION}", "Update complete: {de} → {VERSION}"))
 }
 
 /// Linux : quand apt a remplacé le programme ouvert, current_exe() vaut

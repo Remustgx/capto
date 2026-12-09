@@ -35,10 +35,10 @@ impl Accent {
     pub fn nom(self) -> &'static str {
         match self {
             Accent::Orange => "Orange",
-            Accent::Bleu => "Bleu",
-            Accent::Vert => "Vert",
+            Accent::Bleu => t!("Bleu", "Blue"),
+            Accent::Vert => t!("Vert", "Green"),
             Accent::Violet => "Violet",
-            Accent::Rose => "Rose",
+            Accent::Rose => t!("Rose", "Pink"),
             Accent::Turquoise => "Turquoise",
         }
     }

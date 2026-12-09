@@ -51,14 +51,14 @@ mod imp {
                 .response()?;
             Ok::<_, ashpd::Error>(reponse.uri().clone())
         })
-        .map_err(|e| format!("Capture annulée ou refusée ({e})"))?;
+        .map_err(|e| tf!("Capture annulée ou refusée ({e})", "Capture cancelled or denied ({e})"))?;
 
         let chemin = uri
             .to_file_path()
-            .map_err(|_| format!("Adresse de fichier inattendue : {uri}"))?;
+            .map_err(|_| tf!("Adresse de fichier inattendue : {uri}", "Unexpected file address: {uri}"))?;
 
         let image = image::open(&chemin)
-            .map_err(|e| format!("Impossible de lire {} : {e}", chemin.display()))?
+            .map_err(|e| tf!("Impossible de lire {} : {e}", "Cannot read {}: {e}", chemin.display()))?
             .to_rgba8();
 
         // Le portail dépose son propre fichier : on le supprime,
@@ -77,22 +77,22 @@ mod imp {
     pub fn capturer(_mode: ModeCapture) -> Result<RgbaImage, String> {
         // L'écran principal (le premier de la liste ne l'est pas toujours) ;
         // à défaut, le premier trouvé.
-        let ecrans = xcap::Monitor::all().map_err(|e| format!("Écrans introuvables : {e}"))?;
+        let ecrans = xcap::Monitor::all().map_err(|e| tf!("Écrans introuvables : {e}", "No screens found: {e}"))?;
         let principal = ecrans.iter().position(|m| m.is_primary().unwrap_or(false));
         let ecran = ecrans
             .into_iter()
             .nth(principal.unwrap_or(0))
-            .ok_or_else(|| "Aucun écran trouvé".to_string())?;
+            .ok_or_else(|| t!("Aucun écran trouvé", "No screen found").to_string())?;
 
         let brute = ecran
             .capture_image()
-            .map_err(|e| format!("Échec de la capture : {e}"))?;
+            .map_err(|e| tf!("Échec de la capture : {e}", "Capture failed: {e}"))?;
 
         // On reconstruit l'image avec notre version du crate `image`
         // (xcap peut en utiliser une autre).
         let (largeur, hauteur) = (brute.width(), brute.height());
         RgbaImage::from_raw(largeur, hauteur, brute.into_raw())
-            .ok_or_else(|| "Image capturée invalide".to_string())
+            .ok_or_else(|| t!("Image capturée invalide", "Invalid captured image").to_string())
     }
 }
 
@@ -102,6 +102,6 @@ mod imp {
     use image::RgbaImage;
 
     pub fn capturer(_mode: ModeCapture) -> Result<RgbaImage, String> {
-        Err("Système non pris en charge".to_string())
+        Err(t!("Système non pris en charge", "Unsupported system").to_string())
     }
 }

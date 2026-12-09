@@ -32,9 +32,9 @@ impl TailleEffets {
 
     pub fn nom(self) -> &'static str {
         match self {
-            TailleEffets::Petite => "Petite",
-            TailleEffets::Normale => "Normale",
-            TailleEffets::Grande => "Grande",
+            TailleEffets::Petite => t!("Petite", "Small"),
+            TailleEffets::Normale => t!("Normale", "Normal"),
+            TailleEffets::Grande => t!("Grande", "Large"),
         }
     }
 
@@ -169,7 +169,7 @@ mod imp {
             .args(args)
             .stdin(Stdio::null())
             .output()
-            .map_err(|e| format!("gdbus introuvable ({e})"))?;
+            .map_err(|e| tf!("gdbus introuvable ({e})", "gdbus not found ({e})"))?;
         if sortie.status.success() {
             Ok(String::from_utf8_lossy(&sortie.stdout).trim().to_string())
         } else {
@@ -228,7 +228,9 @@ mod imp {
 
     pub fn installer_extension() -> Result<String, String> {
         let dossier =
-            dossier_extension().ok_or_else(|| "Dossier ~/.local/share introuvable".to_string())?;
+            dossier_extension().ok_or_else(|| {
+                t!("Dossier ~/.local/share introuvable", "~/.local/share folder not found").to_string()
+            })?;
         std::fs::create_dir_all(&dossier).map_err(|e| e.to_string())?;
         std::fs::write(dossier.join("metadata.json"), METADATA).map_err(|e| e.to_string())?;
         std::fs::write(dossier.join("extension.js"), EXTENSION_JS).map_err(|e| e.to_string())?;
@@ -254,11 +256,14 @@ mod imp {
         }
 
         if appel("Version", &[]).is_ok() {
-            Ok("Effets prêts !".to_string())
+            Ok(t!("Effets prêts !", "Effects ready!").to_string())
         } else {
             Ok(
-                "Extension installée. Déconnecte-toi puis reconnecte-toi une fois pour l'activer."
-                    .to_string(),
+                t!(
+                    "Extension installée. Déconnecte-toi puis reconnecte-toi une fois pour l'activer.",
+                    "Extension installed. Log out and back in once to enable it."
+                )
+                .to_string(),
             )
         }
     }
@@ -267,13 +272,13 @@ mod imp {
     /// suite (ACL) et après chaque redémarrage (règle udev). Pas besoin de se
     /// reconnecter. Le mot de passe est demandé une fois.
     pub fn autoriser_peripheriques() -> Result<String, String> {
-        let utilisateur = std::env::var("USER").map_err(|_| "Utilisateur inconnu".to_string())?;
+        let utilisateur = std::env::var("USER").map_err(|_| t!("Utilisateur inconnu", "Unknown user").to_string())?;
         if utilisateur.is_empty()
             || !utilisateur
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
         {
-            return Err("Nom d'utilisateur inattendu".to_string());
+            return Err(t!("Nom d'utilisateur inattendu", "Unexpected user name").to_string());
         }
         let script = format!(
             "set -e\n\
@@ -286,29 +291,36 @@ mod imp {
         let statut = Command::new("pkexec")
             .args(["sh", "-c", &script])
             .status()
-            .map_err(|e| format!("pkexec introuvable ({e})"))?;
+            .map_err(|e| tf!("pkexec introuvable ({e})", "pkexec not found ({e})"))?;
         if !statut.success() {
-            return Err("Autorisation refusée ou annulée.".to_string());
+            return Err(t!("Autorisation refusée ou annulée.", "Permission denied or cancelled.").to_string());
         }
         if clavier_lisible() {
-            Ok("C'est bon : clavier et roulette sont accessibles.".to_string())
+            Ok(t!(
+                "C'est bon : clavier et roulette sont accessibles.",
+                "Done: keyboard and scroll wheel are accessible."
+            )
+            .to_string())
         } else {
             Err(
-                "Autorisation donnée, mais le clavier reste illisible (paquet « acl » installé ?)."
-                    .to_string(),
+                t!(
+                    "Autorisation donnée, mais le clavier reste illisible (paquet « acl » installé ?).",
+                    "Permission granted, but the keyboard is still unreadable (is the “acl” package installed?)."
+                )
+                .to_string(),
             )
         }
     }
 
     /// Retire le droit de lire claviers et souris (règle udev + ACL).
     pub fn retirer_autorisation() -> Result<String, String> {
-        let utilisateur = std::env::var("USER").map_err(|_| "Utilisateur inconnu".to_string())?;
+        let utilisateur = std::env::var("USER").map_err(|_| t!("Utilisateur inconnu", "Unknown user").to_string())?;
         if utilisateur.is_empty()
             || !utilisateur
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
         {
-            return Err("Nom d'utilisateur inattendu".to_string());
+            return Err(t!("Nom d'utilisateur inattendu", "Unexpected user name").to_string());
         }
         let script = format!(
             "rm -f /etc/udev/rules.d/70-capto.rules\n\
@@ -319,16 +331,24 @@ mod imp {
         let statut = Command::new("pkexec")
             .args(["sh", "-c", &script])
             .status()
-            .map_err(|e| format!("pkexec introuvable ({e})"))?;
+            .map_err(|e| tf!("pkexec introuvable ({e})", "pkexec not found ({e})"))?;
         if !statut.success() {
-            return Err("Retrait annulé.".to_string());
+            return Err(t!("Retrait annulé.", "Removal cancelled.").to_string());
         }
         Ok(if clavier_lisible() {
-            "Règle retirée. Si tu fais partie du groupe « input », le clavier reste lisible \
-             (sudo gpasswd -d $USER input)."
-                .to_string()
+            t!(
+                "Règle retirée. Si tu fais partie du groupe « input », le clavier reste lisible \
+                 (sudo gpasswd -d $USER input).",
+                "Rule removed. If you're in the “input” group, the keyboard stays readable \
+                 (sudo gpasswd -d $USER input)."
+            )
+            .to_string()
         } else {
-            "Autorisation retirée : Capto ne lit plus le clavier ni la souris.".to_string()
+            t!(
+                "Autorisation retirée : Capto ne lit plus le clavier ni la souris.",
+                "Permission removed: Capto no longer reads the keyboard or mouse."
+            )
+            .to_string()
         })
     }
 
@@ -664,7 +684,7 @@ mod imp {
                 parties.push("Super".into());
             }
             if self.maj {
-                parties.push("Maj".into());
+                parties.push(t!("Maj", "Shift").into());
             }
             parties.push(nom_touche(nom));
             Some(parties.join(" + "))
@@ -700,23 +720,23 @@ mod imp {
     fn nom_touche(nom: &str) -> String {
         let reste = nom.strip_prefix("KEY_").unwrap_or(nom);
         let special = match reste {
-            "ENTER" | "KPENTER" => "⏎ Entrée",
+            "ENTER" | "KPENTER" => t!("⏎ Entrée", "⏎ Enter"),
             "BACKSPACE" => "⌫",
             "TAB" => "⇥ Tab",
-            "ESC" => "Échap",
-            "DELETE" => "Suppr",
-            "INSERT" => "Inser",
+            "ESC" => t!("Échap", "Esc"),
+            "DELETE" => t!("Suppr", "Del"),
+            "INSERT" => t!("Inser", "Ins"),
             "LEFT" => "←",
             "RIGHT" => "→",
             "UP" => "↑",
             "DOWN" => "↓",
-            "HOME" => "Début",
-            "END" => "Fin",
+            "HOME" => t!("Début", "Home"),
+            "END" => t!("Fin", "End"),
             "PAGEUP" => "Pg ↑",
             "PAGEDOWN" => "Pg ↓",
-            "SPACE" => "Espace",
-            "SYSRQ" | "PRINT" => "Impr. écran",
-            "CAPSLOCK" => "Verr. Maj",
+            "SPACE" => t!("Espace", "Space"),
+            "SYSRQ" | "PRINT" => t!("Impr. écran", "PrtSc"),
+            "CAPSLOCK" => t!("Verr. Maj", "Caps Lock"),
             _ => "",
         };
         if !special.is_empty() {
@@ -748,11 +768,19 @@ mod imp {
     }
 
     pub fn installer_extension() -> Result<String, String> {
-        Err("Effets pas encore disponibles sous Windows".to_string())
+        Err(t!(
+            "Effets pas encore disponibles sous Windows",
+            "Effects aren't available on Windows yet"
+        )
+        .to_string())
     }
 
     pub fn autoriser_peripheriques() -> Result<String, String> {
-        Err("Effets pas encore disponibles sous Windows".to_string())
+        Err(t!(
+            "Effets pas encore disponibles sous Windows",
+            "Effects aren't available on Windows yet"
+        )
+        .to_string())
     }
 
     pub fn mettre_a_jour_en_arriere_plan() {
@@ -760,7 +788,11 @@ mod imp {
     }
 
     pub fn retirer_autorisation() -> Result<String, String> {
-        Err("Effets pas encore disponibles sous Windows".to_string())
+        Err(t!(
+            "Effets pas encore disponibles sous Windows",
+            "Effects aren't available on Windows yet"
+        )
+        .to_string())
     }
 
     pub struct Session;

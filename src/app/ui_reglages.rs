@@ -22,7 +22,7 @@ impl App {
         // ── Réglages ──
         if self.reglages_ouverts {
             let mut ouvert = true;
-            egui::Window::new("Réglages")
+            egui::Window::new(t!("Réglages", "Settings"))
                 .open(&mut ouvert)
                 .default_width(380.0)
                 .collapsible(false)
@@ -41,29 +41,29 @@ impl App {
                     ui.add_space(4.0);
                     match self.onglet_reglages {
                         OngletReglages::Capture => {
-                            ui.label(RichText::new("Après une capture").strong());
-                            ui.checkbox(&mut self.copie_auto, "Copier dans le presse-papier");
-                            ui.checkbox(&mut self.sauvegarde_auto, "Enregistrer automatiquement");
-                            ui.checkbox(&mut self.editeur_auto, "Ouvrir l'éditeur");
+                            ui.label(RichText::new(t!("Après une capture", "After a screenshot")).strong());
+                            ui.checkbox(&mut self.copie_auto, t!("Copier dans le presse-papier", "Copy to clipboard"));
+                            ui.checkbox(&mut self.sauvegarde_auto, t!("Enregistrer automatiquement", "Save automatically"));
+                            ui.checkbox(&mut self.editeur_auto, t!("Ouvrir l'éditeur", "Open the editor"));
                             ui.add_space(6.0);
-                            ui.label(RichText::new("Format des images").strong());
+                            ui.label(RichText::new(t!("Format des images", "Image format")).strong());
                             for f in sortie::FormatImage::TOUS {
                                 ui.radio_value(&mut self.format_image, f, f.nom());
                             }
                             ui.add_space(6.0);
-                            ui.label(RichText::new("Déclencheur").strong());
-                            ui.checkbox(&mut self.son, "Son « clic-clac » d'appareil photo");
-                            ui.checkbox(&mut self.flash, "Flash blanc à l'écran");
+                            ui.label(RichText::new(t!("Déclencheur", "Shutter")).strong());
+                            ui.checkbox(&mut self.son, t!("Son « clic-clac » d'appareil photo", "Camera shutter sound"));
+                            ui.checkbox(&mut self.flash, t!("Flash blanc à l'écran", "White screen flash"));
                             ui.horizontal(|ui| {
-                                if ui.small_button("Essayer").clicked() {
+                                if ui.small_button(t!("Essayer", "Try it")).clicked() {
                                     essayer_declencheur = true;
                                 }
                                 if ui
                                     .add_enabled(
                                         self.test_son.is_none(),
-                                        egui::Button::new("Tester le son").small(),
+                                        egui::Button::new(t!("Tester le son", "Test sound")).small(),
                                     )
-                                    .on_hover_text("Joue le clic-clac et dit quel lecteur a servi")
+                                    .on_hover_text(t!("Joue le clic-clac et dit quel lecteur a servi", "Plays the shutter sound and shows which player was used"))
                                     .clicked()
                                 {
                                     lancer_test_son = Some(false);
@@ -74,32 +74,35 @@ impl App {
                             }
                         }
                         OngletReglages::Effets => {
-                            ui.label(RichText::new("Sur chaque nouvelle capture").strong());
+                            ui.label(RichText::new(t!("Sur chaque nouvelle capture", "On every new screenshot")).strong());
                             ui.label(theme::discret(
+                                t!(
                                 "Posés comme des retouches : on peut les enlever dans l'éditeur.",
+                                "Added as edits: you can remove them in the editor.",
+                            ),
                             ));
                             let e = &mut self.effets_auto;
-                            ui.checkbox(&mut e.ombre, "Ombre portée");
-                            ui.checkbox(&mut e.coins, "Coins arrondis");
-                            ui.checkbox(&mut e.bordure, "Bordure");
-                            ui.checkbox(&mut e.dechire, "Papier déchiré");
+                            ui.checkbox(&mut e.ombre, t!("Ombre portée", "Drop shadow"));
+                            ui.checkbox(&mut e.coins, t!("Coins arrondis", "Rounded corners"));
+                            ui.checkbox(&mut e.bordure, t!("Bordure", "Border"));
+                            ui.checkbox(&mut e.dechire, t!("Papier déchiré", "Torn paper"));
                             ui.add_space(6.0);
                             ui.separator();
-                            ui.label(RichText::new("Filigrane").strong());
+                            ui.label(RichText::new(t!("Filigrane", "Watermark")).strong());
                             let f = &mut self.filigrane;
-                            ui.checkbox(&mut f.actif, "Signer chaque capture");
-                            ui.checkbox(&mut f.videos, "Signer aussi les vidéos");
+                            ui.checkbox(&mut f.actif, t!("Signer chaque capture", "Sign every screenshot"));
+                            ui.checkbox(&mut f.videos, t!("Signer aussi les vidéos", "Sign videos too"));
                             ui.add_enabled_ui(f.actif || f.videos, |ui| {
                                 ui.horizontal(|ui| {
-                                    ui.label("Texte");
+                                    ui.label(t!("Texte", "Text"));
                                     ui.add(
                                         egui::TextEdit::singleline(&mut f.texte)
                                             .desired_width(200.0)
-                                            .hint_text("© Mon nom"),
+                                            .hint_text(t!("© Mon nom", "© My name")),
                                     );
                                 });
                                 egui::Grid::new("filigrane").num_columns(2).show(ui, |ui| {
-                                    ui.label("Coin");
+                                    ui.label(t!("Coin", "Corner"));
                                     egui::ComboBox::from_id_salt("filigrane-coin")
                                         .width(150.0)
                                         .selected_text(f.coin.nom())
@@ -109,7 +112,7 @@ impl App {
                                             }
                                         });
                                     ui.end_row();
-                                    ui.label("Taille");
+                                    ui.label(t!("Taille", "Size"));
                                     egui::ComboBox::from_id_salt("filigrane-taille")
                                         .width(150.0)
                                         .selected_text(f.taille.nom())
@@ -119,7 +122,7 @@ impl App {
                                             }
                                         });
                                     ui.end_row();
-                                    ui.label("Couleur");
+                                    ui.label(t!("Couleur", "Color"));
                                     egui::ComboBox::from_id_salt("filigrane-couleur")
                                         .width(150.0)
                                         .selected_text(f.couleur.nom())
@@ -133,17 +136,20 @@ impl App {
                             });
                         }
                         OngletReglages::Video => {
-                        ui.label(RichText::new("Vidéo").strong());
+                        ui.label(RichText::new(t!("Vidéo", "Video")).strong());
                         ui.horizontal(|ui| {
-                            ui.checkbox(&mut self.micro, "Enregistrer le son du micro");
+                            ui.checkbox(&mut self.micro, t!("Enregistrer le son du micro", "Record microphone audio"));
                             let texte = if self.test_son.is_some() {
-                                "Test en cours…"
+                                t!("Test en cours…", "Testing…")
                             } else {
-                                "Tester le micro (3 s)"
+                                t!("Tester le micro (3 s)", "Test microphone (3 s)")
                             };
                             if ui
                                 .add_enabled(self.test_son.is_none(), egui::Button::new(texte).small())
-                                .on_hover_text("Parle 3 secondes : Capto mesure le niveau puis te fait réécouter")
+                                .on_hover_text(t!(
+                                    "Parle 3 secondes : Capto mesure le niveau puis te fait réécouter",
+                                    "Speak for 3 seconds: Capto measures the level, then plays it back",
+                                ))
                                 .clicked()
                             {
                                 lancer_test_son = Some(true);
@@ -156,44 +162,47 @@ impl App {
                             ui.add_space(4.0);
                             ui.label(RichText::new("Webcam").strong());
                             let w = &mut self.webcam;
-                            ui.checkbox(&mut w.actif, "Bulle webcam pendant l'enregistrement");
+                            ui.checkbox(&mut w.actif, t!("Bulle webcam pendant l'enregistrement", "Webcam bubble while recording"));
                             ui.add_enabled_ui(w.actif || self.apercu_webcam, |ui| {
                                 ui.horizontal(|ui| {
-                                    ui.label("Caméra");
+                                    ui.label(t!("Caméra", "Camera"));
                                     let appareils = webcam::appareils();
                                     egui::ComboBox::from_id_salt("webcam-appareil")
                                         .width(130.0)
                                         .selected_text(w.appareil.as_str())
                                         .show_ui(ui, |ui| {
                                             if appareils.is_empty() {
-                                                ui.label("Aucune caméra trouvée");
+                                                ui.label(t!("Aucune caméra trouvée", "No camera found"));
                                             }
                                             for a in appareils {
                                                 let nom = a.clone();
                                                 ui.selectable_value(&mut w.appareil, a, nom);
                                             }
                                         });
-                                    ui.checkbox(&mut w.miroir, "Miroir");
+                                    ui.checkbox(&mut w.miroir, t!("Miroir", "Mirror"));
                                 });
                                 ui.horizontal(|ui| {
-                                    ui.label("Taille");
+                                    ui.label(t!("Taille", "Size"));
                                     ui.add(egui::Slider::new(&mut w.taille, 140..=400).suffix(" px"));
                                 });
                             });
                             let libelle = if self.apercu_webcam {
-                                "Fermer l'aperçu"
+                                t!("Fermer l'aperçu", "Close preview")
                             } else {
-                                "Aperçu de la webcam"
+                                t!("Aperçu de la webcam", "Webcam preview")
                             };
                             if ui.small_button(libelle).clicked() {
                                 basculer_apercu_webcam = true;
                             }
                             ui.label(theme::discret(
+                                t!(
                                 "La bulle se déplace à la souris ; elle apparaît dans la vidéo.",
+                                "Drag the bubble with the mouse; it appears in the video.",
+                            ),
                             ));
                         }
                         ui.horizontal(|ui| {
-                            ui.label("Qualité");
+                            ui.label(t!("Qualité", "Quality"));
                             egui::ComboBox::from_id_salt("qualite-enregistrement")
                                 .width(90.0)
                                 .selected_text(self.qualite_enregistrement.nom())
@@ -206,7 +215,7 @@ impl App {
                                         );
                                     }
                                 });
-                            ui.label("Images/s");
+                            ui.label(t!("Images/s", "FPS"));
                             egui::ComboBox::from_id_salt("ips-enregistrement")
                                 .width(60.0)
                                 .selected_text(self.ips_enregistrement.to_string())
@@ -220,54 +229,68 @@ impl App {
                                     }
                                 });
                         });
-                        ui.label(theme::discret(format!(
+                        ui.label(theme::discret(tf!(
                             "Vidéos dans {}",
+                            "Videos in {}",
                             video::dossier_videos().display()
                         )));
                         if cfg!(target_os = "linux")
                             && ui
-                                .small_button("Oublier l'écran mémorisé")
+                                .small_button(t!("Oublier l'écran mémorisé", "Forget saved screen"))
                                 .on_hover_text(
+                                    t!(
                                     "GNOME redemandera quel écran partager au prochain enregistrement",
+                                    "GNOME will ask again which screen to share next time you record",
+                                ),
                                 )
                                 .clicked()
                         {
                             self.statut = if video::oublier_ecran() {
-                                "Écran oublié : GNOME redemandera au prochain enregistrement.".to_string()
+                                t!(
+                                    "Écran oublié : GNOME redemandera au prochain enregistrement.",
+                                    "Screen forgotten: GNOME will ask again next time you record.",
+                                )
+                                .to_string()
                             } else {
-                                "Aucun écran mémorisé.".to_string()
+                                t!("Aucun écran mémorisé.", "No saved screen.").to_string()
                             };
                         }
                         ui.add_space(6.0);
-                        ui.label(RichText::new("Effets pendant l'enregistrement").strong());
+                        ui.label(RichText::new(t!("Effets pendant l'enregistrement", "Effects while recording")).strong());
                         let o = &mut self.options_effets;
-                        ui.checkbox(&mut o.clics, "Animer les clics (gauche, droit, milieu)");
-                        ui.checkbox(&mut o.halo, "Halo autour du curseur");
-                        ui.checkbox(&mut o.touches, "Touches du clavier (en bas au centre)");
+                        ui.checkbox(&mut o.clics, t!("Animer les clics (gauche, droit, milieu)", "Animate clicks (left, right, middle)"));
+                        ui.checkbox(&mut o.halo, t!("Halo autour du curseur", "Halo around the cursor"));
+                        ui.checkbox(&mut o.touches, t!("Touches du clavier (en bas au centre)", "Keystrokes (bottom center)"));
                         if o.touches {
                             ui.indent("texte-tape", |ui| {
-                                ui.checkbox(&mut o.texte_tape, "Montrer aussi le texte tapé")
+                                ui.checkbox(&mut o.texte_tape, t!("Montrer aussi le texte tapé", "Also show typed text"))
                                     .on_hover_text(
-                                        "Désactivé : seuls les raccourcis (Ctrl+C…) et les touches \
-                                         spéciales s'affichent, jamais un mot de passe.",
+                                        t!(
+                                            "Désactivé : seuls les raccourcis (Ctrl+C…) et les touches \
+                                             spéciales s'affichent, jamais un mot de passe.",
+                                            "Off: only shortcuts (Ctrl+C…) and special keys are shown, never a password.",
+                                        ),
                                     );
                                 if o.texte_tape {
                                     ui.label(
                                         RichText::new(
-                                            "⚠ Tout ce que tu tapes, mots de passe compris, \
-                                             serait visible dans la vidéo.",
+                                            t!(
+                                                "⚠ Tout ce que tu tapes, mots de passe compris, \
+                                                 serait visible dans la vidéo.",
+                                                "⚠ Everything you type, passwords included, would be visible in the video.",
+                                            ),
                                         )
                                             .color(theme::accent_clair()),
                                     );
                                 }
                             });
                         }
-                        ui.checkbox(&mut o.roulette, "Roulette de la souris");
-                        ui.checkbox(&mut o.comete, "Traînée de comète derrière le curseur");
-                        ui.checkbox(&mut o.projecteur, "Projecteur (assombrit tout sauf le curseur)");
-                        ui.checkbox(&mut o.compte_a_rebours, "Compte à rebours 3-2-1 avant de filmer");
+                        ui.checkbox(&mut o.roulette, t!("Roulette de la souris", "Mouse wheel"));
+                        ui.checkbox(&mut o.comete, t!("Traînée de comète derrière le curseur", "Comet trail behind the cursor"));
+                        ui.checkbox(&mut o.projecteur, t!("Projecteur (assombrit tout sauf le curseur)", "Spotlight (dims everything but the cursor)"));
+                        ui.checkbox(&mut o.compte_a_rebours, t!("Compte à rebours 3-2-1 avant de filmer", "3-2-1 countdown before recording"));
                         ui.horizontal(|ui| {
-                            ui.label("Couleur");
+                            ui.label(t!("Couleur", "Color"));
                             for a in theme::Accent::TOUS {
                                 let (rect, rep) =
                                     ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
@@ -282,7 +305,7 @@ impl App {
                             }
                         });
                         ui.horizontal(|ui| {
-                            ui.label("Taille");
+                            ui.label(t!("Taille", "Size"));
                             for t in effets::TailleEffets::TOUTES {
                                 ui.selectable_value(&mut o.taille, t, t.nom());
                             }
@@ -293,12 +316,15 @@ impl App {
                             let orange = theme::accent_clair();
                             match etat.extension {
                                 effets::EtatExtension::Prete => {
-                                    ui.label(RichText::new("✔ Extension GNOME active").color(vert));
+                                    ui.label(RichText::new(t!("✔ Extension GNOME active", "✔ GNOME extension active")).color(vert));
                                 }
                                 effets::EtatExtension::AReconnecter => {
                                     ui.label(
                                         RichText::new(
-                                            "Extension installée : déconnecte-toi puis reconnecte-toi une fois.",
+                                            t!(
+                                                "Extension installée : déconnecte-toi puis reconnecte-toi une fois.",
+                                                "Extension installed: log out and back in once.",
+                                            ),
                                         )
                                         .color(orange),
                                     );
@@ -306,38 +332,54 @@ impl App {
                                 effets::EtatExtension::AMettreAJour => {
                                     ui.label(
                                         RichText::new(
-                                            "Nouveaux effets (comète, projecteur, couleur, taille) : \
-                                             déconnecte-toi puis reconnecte-toi une fois pour les charger.",
+                                            t!(
+                                                "Nouveaux effets (comète, projecteur, couleur, taille) : \
+                                                 déconnecte-toi puis reconnecte-toi une fois pour les charger.",
+                                                "New effects (comet, spotlight, color, size): log out and back in once to load them.",
+                                            ),
                                         )
                                         .color(orange),
                                     );
                                 }
                                 effets::EtatExtension::Absente => {
                                     ui.label(theme::discret(
+                                        t!(
                                         "Les animations passent par une petite extension GNOME.",
+                                        "Animations use a small GNOME extension.",
+                                    ),
                                     ));
-                                    if ui.button("Installer les effets").clicked() {
+                                    if ui.button(t!("Installer les effets", "Install effects")).clicked() {
                                         installer_effets = true;
                                     }
                                 }
                                 effets::EtatExtension::Indisponible => {
-                                    ui.label(theme::discret("Effets disponibles seulement sous GNOME."));
+                                    ui.label(theme::discret(t!("Effets disponibles seulement sous GNOME.", "Effects are only available on GNOME.")));
                                 }
                             }
                             if besoin_peripheriques && !etat.peripheriques {
                                 ui.label(
-                                    RichText::new("Clavier et roulette : autorisation nécessaire.")
+                                    RichText::new(t!("Clavier et roulette : autorisation nécessaire.", "Keyboard and wheel: permission needed."))
                                         .color(orange),
                                 );
                                 ui.label(theme::discret(
+                                    t!(
                                     "Capto doit pouvoir lire clavier et souris. Attention : \
                                      l'autorisation est permanente et vaut pour tout ton \
                                      compte, donc n'importe quel programme lancé par toi \
                                      pourra lire tes frappes, mots de passe compris. \
                                      « Retirer l'autorisation » l'annule.",
+                                    "Capto needs to read the keyboard and mouse. Warning: \
+                                     the permission is permanent and applies to your whole \
+                                     account, so any program you run will be able to read \
+                                     your keystrokes, passwords included. \
+                                     “Remove permission” undoes it.",
+                                ),
                                 ));
                                 if ui
-                                    .button("Autoriser (mot de passe, sans déconnexion)")
+                                    .button(t!(
+                                        "Autoriser (mot de passe, sans déconnexion)",
+                                        "Allow (password, no logout)",
+                                    ))
                                     .clicked()
                                 {
                                     autoriser_effets = true;
@@ -348,12 +390,15 @@ impl App {
                             if etat.peripheriques {
                                 ui.horizontal(|ui| {
                                     ui.label(
-                                        RichText::new("✔ Clavier et roulette accessibles")
+                                        RichText::new(t!("✔ Clavier et roulette accessibles", "✔ Keyboard and wheel accessible"))
                                             .color(theme::VERT),
                                     );
                                     if ui
-                                        .small_button("Retirer l'autorisation")
-                                        .on_hover_text("Capto ne pourra plus lire le clavier ni la souris")
+                                        .small_button(t!("Retirer l'autorisation", "Remove permission"))
+                                        .on_hover_text(t!(
+                                            "Capto ne pourra plus lire le clavier ni la souris",
+                                            "Capto will no longer be able to read the keyboard or mouse",
+                                        ))
                                         .clicked()
                                     {
                                         retirer_autorisation = true;
@@ -364,13 +409,16 @@ impl App {
                         ui.horizontal(|ui| {
                             let en_test = self.test_effets.is_some();
                             if ui
-                                .add_enabled(!en_test, egui::Button::new("Tester les effets (8 s)"))
-                                .on_hover_text("Clique, tape, fais défiler : les effets s'affichent sans enregistrer")
+                                .add_enabled(!en_test, egui::Button::new(t!("Tester les effets (8 s)", "Test effects (8 s)")))
+                                .on_hover_text(t!(
+                                    "Clique, tape, fais défiler : les effets s'affichent sans enregistrer",
+                                    "Click, type, scroll: effects show without recording",
+                                ))
                                 .clicked()
                             {
                                 tester_effets = true;
                             }
-                            if ui.small_button("Vérifier l'état").clicked() {
+                            if ui.small_button(t!("Vérifier l'état", "Check status")).clicked() {
                                 verifier_effets = true;
                             }
                         });
@@ -388,18 +436,26 @@ impl App {
                             ui.label(RichText::new("Widget").strong());
                             ui.checkbox(
                                 &mut self.widget_visible,
-                                "Afficher le widget en haut de l'écran",
+                                t!(
+                                    "Afficher le widget en haut de l'écran",
+                                    "Show the widget at the top of the screen",
+                                ),
                             );
                             if !self.widget_visible {
                                 ui.label(theme::discret(
+                                    t!(
                                     "Caché : Capto reste actif. Utilise Impr. écran, tes \
                                      raccourcis ou le menu des applications pour l'ouvrir. \
                                      Pendant une vidéo, la barre Arrêter s'affiche quand même.",
+                                    "Hidden: Capto keeps running. Use Print Screen, your \
+                                     shortcuts or the app menu to open it. \
+                                     During a video, the Stop bar still shows.",
+                                ),
                                 ));
                             }
                             ui.add_space(6.0);
                             ui.separator();
-                            ui.label(RichText::new("Couleur d'accent").strong());
+                            ui.label(RichText::new(t!("Couleur d'accent", "Accent color")).strong());
                             ui.add_space(4.0);
                             ui.horizontal_wrapped(|ui| {
                                 for a in theme::Accent::TOUS {
@@ -421,8 +477,9 @@ impl App {
                                 }
                             });
                             ui.add_space(4.0);
-                            ui.label(theme::discret(format!(
+                            ui.label(theme::discret(tf!(
                                 "Choisie : {}. Le widget, les boutons et les sélections suivent.",
+                                "Selected: {}. The widget, buttons and selections follow it.",
                                 self.accent.nom()
                             )));
                         }
@@ -430,33 +487,46 @@ impl App {
                             ui.label(RichText::new("Widget").strong());
                             ui.checkbox(
                                 &mut self.widget_visible,
-                                "Afficher le widget en haut de l'écran",
+                                t!(
+                                    "Afficher le widget en haut de l'écran",
+                                    "Show the widget at the top of the screen",
+                                ),
                             );
                             ui.add_space(4.0);
                             ui.label(RichText::new("Diagnostic").strong());
                             let ips = self.compteur_images.2;
                             let (texte, couleur) = if ips > 20 {
                                 (
-                                    format!("Redessins : {ips} par seconde — Capto tourne en boucle"),
+                                    tf!(
+                                        "Redessins : {ips} par seconde — Capto tourne en boucle",
+                                        "Redraws: {ips} per second — Capto is looping",
+                                    ),
                                     Color32::from_rgb(230, 80, 70),
                                 )
                             } else {
                                 (
-                                    format!("Redessins : {ips} par seconde — normal"),
+                                    tf!(
+                                        "Redessins : {ips} par seconde — normal",
+                                        "Redraws: {ips} per second — normal",
+                                    ),
                                     theme::VERT,
                                 )
                             };
                             ui.label(RichText::new(texte).color(couleur));
                             ui.label(theme::discret(
+                                t!(
                                 "Au repos (souris immobile), ce nombre doit rester bas. \
                                  Il ne se met à jour que si Capto se redessine.",
+                                "At rest (mouse still), this number should stay low. \
+                                 It only updates when Capto redraws.",
+                            ),
                             ));
                             ui.add_space(6.0);
                             ui.separator();
-                            ui.label(RichText::new("Démarrage").strong());
+                            ui.label(RichText::new(t!("Démarrage", "Startup")).strong());
                             let mut demarrage = self.demarrage;
                             if ui
-                                .checkbox(&mut demarrage, format!("Lancer {NOM} avec Ubuntu (en widget)"))
+                                .checkbox(&mut demarrage, tf!("Lancer {NOM} avec Ubuntu (en widget)", "Start {NOM} with Ubuntu (as a widget)"))
                                 .changed()
                             {
                                 changer_demarrage = Some(demarrage);
@@ -466,14 +536,14 @@ impl App {
                             }
                             ui.add_space(6.0);
                             ui.separator();
-                            ui.label(RichText::new("Raccourcis clavier").strong());
+                            ui.label(RichText::new(t!("Raccourcis clavier", "Keyboard shortcuts")).strong());
                             let rc = &mut self.raccourcis;
                             egui::Grid::new("raccourcis").num_columns(2).show(ui, |ui| {
                                 for (nom, valeur) in [
-                                    ("Zone", &mut rc.zone),
-                                    ("Écran entier", &mut rc.ecran),
-                                    ("Fenêtre", &mut rc.fenetre),
-                                    ("Vidéo (démarrer / arrêter)", &mut rc.video),
+                                    (t!("Zone", "Area"), &mut rc.zone),
+                                    (t!("Écran entier", "Full screen"), &mut rc.ecran),
+                                    (t!("Fenêtre", "Window"), &mut rc.fenetre),
+                                    (t!("Vidéo (démarrer / arrêter)", "Video (start / stop)"), &mut rc.video),
                                 ] {
                                     ui.label(nom);
                                     ui.horizontal(|ui| {
@@ -495,35 +565,42 @@ impl App {
                                                 .hint_text("<Ctrl><Alt>k"),
                                         )
                                         .on_hover_text(
+                                            t!(
                                             "Autre touche, au format GNOME : <Ctrl>, <Shift>, <Alt>, <Super> puis la touche",
+                                            "Other key, in GNOME format: <Ctrl>, <Shift>, <Alt>, <Super> then the key",
+                                        ),
                                         );
                                     });
                                     ui.end_row();
                                 }
                             });
-                            if ui.button("Appliquer les raccourcis").clicked() {
+                            if ui.button(t!("Appliquer les raccourcis", "Apply shortcuts")).clicked() {
                                 installer_raccourci = true;
                             }
                             ui.add_space(6.0);
                             ui.separator();
-                            ui.label(RichText::new("Dossier").strong());
+                            ui.label(RichText::new(t!("Dossier", "Folder")).strong());
                             ui.label(theme::discret(
                                 sortie::dossier_captures().display().to_string(),
                             ));
-                            if ui.button("Ouvrir le dossier des captures").clicked() {
+                            if ui.button(t!("Ouvrir le dossier des captures", "Open screenshots folder")).clicked() {
                                 sortie::ouvrir_dossier(&sortie::dossier_captures());
                             }
                             ui.add_space(6.0);
                             ui.separator();
                             ui.label(theme::discret(
-                                "Fermer cette fenêtre garde le widget en haut de l'écran.",
+                                t!(
+                                    "Fermer cette fenêtre garde le widget en haut de l'écran.",
+                                    "Closing this window keeps the widget at the top of the screen.",
+                                ),
                             ));
-                            if ui.button(format!("Quitter {NOM}")).clicked() {
+                            if ui.button(tf!("Quitter {NOM}", "Quit {NOM}")).clicked() {
                                 quitter = true;
                             }
                             ui.add_space(6.0);
-                            ui.label(theme::discret(format!(
+                            ui.label(theme::discret(tf!(
                                 "{NOM} {} · réglages gardés automatiquement",
+                                "{NOM} {} · settings saved automatically",
                                 env!("CARGO_PKG_VERSION")
                             )));
                         }
@@ -560,8 +637,13 @@ impl App {
                 effets::Session::demarrer(self.options_effets),
                 Instant::now(),
             ));
-            self.message_effets =
-                Some("Essai en cours : clique, tape quelques lettres, fais défiler…".to_string());
+            self.message_effets = Some(
+                t!(
+                    "Essai en cours : clique, tape quelques lettres, fais défiler…",
+                    "Testing: click, type a few letters, scroll…",
+                )
+                .to_string(),
+            );
         }
         if quitter {
             ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
@@ -574,7 +656,11 @@ impl App {
                 self.flash_debut = Some(Instant::now());
             }
             if !self.son && !self.flash {
-                self.statut = "Son et flash sont tous les deux coupés.".to_string();
+                self.statut = t!(
+                    "Son et flash sont tous les deux coupés.",
+                    "Sound and flash are both off.",
+                )
+                .to_string();
             }
         }
         if let Some(actif) = changer_demarrage {
@@ -582,9 +668,15 @@ impl App {
                 Ok(()) => {
                     self.demarrage = actif;
                     self.message_systeme = Some(if actif {
-                        format!("{NOM} se lancera à la prochaine ouverture de session.")
+                        tf!(
+                            "{NOM} se lancera à la prochaine ouverture de session.",
+                            "{NOM} will start at your next login.",
+                        )
                     } else {
-                        format!("{NOM} ne se lancera plus tout seul.")
+                        tf!(
+                            "{NOM} ne se lancera plus tout seul.",
+                            "{NOM} will no longer start automatically.",
+                        )
                     });
                 }
                 Err(e) => self.message_systeme = Some(e),
@@ -611,9 +703,9 @@ impl App {
             });
             self.test_son = Some(rx);
             self.message_son = Some(if micro {
-                "Parle maintenant (3 secondes)…".to_string()
+                t!("Parle maintenant (3 secondes)…", "Speak now (3 seconds)…").to_string()
             } else {
-                "Lecture du clic-clac…".to_string()
+                t!("Lecture du clic-clac…", "Playing shutter sound…").to_string()
             });
         }
         if basculer_apercu_webcam {

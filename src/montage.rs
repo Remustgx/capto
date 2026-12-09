@@ -74,10 +74,10 @@ impl Format {
 
     pub fn nom(self) -> &'static str {
         match self {
-            Format::Mp4 => "MP4 (H.264) — compatible partout",
-            Format::Mp4Hevc => "MP4 (H.265) — plus léger",
-            Format::Webm => "WebM (VP9) — pour le web",
-            Format::Gif => "GIF animé",
+            Format::Mp4 => t!("MP4 (H.264) — compatible partout", "MP4 (H.264) — plays everywhere"),
+            Format::Mp4Hevc => t!("MP4 (H.265) — plus léger", "MP4 (H.265) — smaller"),
+            Format::Webm => t!("WebM (VP9) — pour le web", "WebM (VP9) — for the web"),
+            Format::Gif => t!("GIF animé", "Animated GIF"),
         }
     }
 
@@ -111,9 +111,9 @@ impl Qualite {
 
     pub fn nom(self) -> &'static str {
         match self {
-            Qualite::Haute => "Haute",
-            Qualite::Normale => "Normale",
-            Qualite::Legere => "Légère",
+            Qualite::Haute => t!("Haute", "High"),
+            Qualite::Normale => t!("Normale", "Normal"),
+            Qualite::Legere => t!("Légère", "Light"),
         }
     }
 
@@ -306,8 +306,9 @@ pub(crate) fn exporter_vers(
         Ok(sortie)
     } else {
         let _ = std::fs::remove_file(&sortie);
-        Err(format!(
+        Err(tf!(
             "Export impossible : {}",
+            "Export failed: {}",
             String::from_utf8_lossy(&resultat.stderr).trim()
         ))
     }
@@ -358,8 +359,11 @@ impl Montage {
         options: OptionsExport,
     ) -> Result<Self, String> {
         let duree = duree(chemin).filter(|d| *d > 0.0).ok_or_else(|| {
-            "Durée de la vidéo illisible (ffprobe est fourni avec ffmpeg : sudo apt install ffmpeg)"
-                .to_string()
+            t!(
+                "Durée de la vidéo illisible (ffprobe est fourni avec ffmpeg : sudo apt install ffmpeg)",
+                "Can't read the video length (ffprobe comes with ffmpeg: sudo apt install ffmpeg)"
+            )
+            .to_string()
         })?;
 
         // Aperçu : un fil qui extrait toujours l'image la plus récemment demandée.
@@ -458,7 +462,7 @@ impl Montage {
                 "-loglevel",
                 "quiet",
                 "-window_title",
-                "Capto – aperçu de la coupe",
+                t!("Capto – aperçu de la coupe", "Capto – trim preview"),
                 "-ss",
                 &format!("{:.3}", self.debut),
                 "-t",
@@ -493,7 +497,7 @@ impl Montage {
         // ── En-tête : titre, puis actions (de gauche à droite, toujours visibles) ──
         ui.horizontal(|ui| {
             ui.label(
-                RichText::new("Couper et exporter")
+                RichText::new(t!("Couper et exporter", "Trim and export"))
                     .size(18.0)
                     .strong()
                     .color(theme::TEXTE),
@@ -510,24 +514,25 @@ impl Montage {
         ui.horizontal_wrapped(|ui| {
             if en_coupe {
                 ui.spinner();
-                ui.label(theme::discret(format!(
+                ui.label(theme::discret(tf!(
                     "Export {} en cours…",
+                    "Exporting {}…",
                     self.options.format.court()
                 )));
             } else {
-                if theme::bouton(ui, Icone::Enregistrer, Some("Exporter"), Genre::Principal)
-                    .on_hover_text("Crée un nouveau fichier ; l'originale est gardée")
+                if theme::bouton(ui, Icone::Enregistrer, Some(t!("Exporter", "Export")), Genre::Principal)
+                    .on_hover_text(t!("Crée un nouveau fichier ; l'originale est gardée", "Creates a new file; the original is kept"))
                     .clicked()
                 {
                     coupe_demandee = true;
                 }
-                if theme::bouton(ui, Icone::Lire, Some("Aperçu"), Genre::Normal)
-                    .on_hover_text("Joue seulement la partie gardée")
+                if theme::bouton(ui, Icone::Lire, Some(t!("Aperçu", "Preview")), Genre::Normal)
+                    .on_hover_text(t!("Joue seulement la partie gardée", "Plays only the kept part"))
                     .clicked()
                 {
                     self.apercu_selection();
                 }
-                if theme::bouton(ui, Icone::Fermer, Some("Annuler"), Genre::Normal).clicked() {
+                if theme::bouton(ui, Icone::Fermer, Some(t!("Annuler", "Cancel")), Genre::Normal).clicked() {
                     action = Action::Fermer;
                 }
             }
@@ -687,7 +692,7 @@ impl Montage {
                     ui.set_width(ui.available_width());
                     ui.horizontal_wrapped(|ui| {
                         let o = &mut self.options;
-                        ui.label(RichText::new("Rendu").strong().color(theme::TEXTE));
+                        ui.label(RichText::new(t!("Rendu", "Output")).strong().color(theme::TEXTE));
                         ui.add_space(6.0);
                         ui.label(theme::discret("Format"));
                         egui::ComboBox::from_id_salt("export-format")
@@ -698,7 +703,7 @@ impl Montage {
                                     ui.selectable_value(&mut o.format, f, f.nom());
                                 }
                             });
-                        ui.label(theme::discret("Qualité"));
+                        ui.label(theme::discret(t!("Qualité", "Quality")));
                         egui::ComboBox::from_id_salt("export-qualite")
                             .width(90.0)
                             .selected_text(o.qualite.nom())
@@ -707,10 +712,10 @@ impl Montage {
                                     ui.selectable_value(&mut o.qualite, q, q.nom());
                                 }
                             });
-                        ui.label(theme::discret("Taille"));
+                        ui.label(theme::discret(t!("Taille", "Size")));
                         let nom_hauteur = |h: u32| {
                             if h == 0 {
-                                "Originale".to_string()
+                                t!("Originale", "Original").to_string()
                             } else {
                                 format!("{h}p")
                             }
@@ -723,14 +728,14 @@ impl Montage {
                                     ui.selectable_value(&mut o.hauteur, h, nom_hauteur(h));
                                 }
                             });
-                        ui.label(theme::discret("Images/s"));
+                        ui.label(theme::discret(t!("Images/s", "Frames/s")));
                         let gif = o.format == Format::Gif;
                         let nom_ips = |n: u32| {
                             if n == 0 {
                                 if gif {
                                     "12 (auto)".to_string()
                                 } else {
-                                    "Originales".to_string()
+                                    t!("Originales", "Original").to_string()
                                 }
                             } else {
                                 n.to_string()
@@ -744,41 +749,43 @@ impl Montage {
                                     ui.selectable_value(&mut o.ips, n, nom_ips(n));
                                 }
                             });
-                        ui.add_enabled(!gif, egui::Checkbox::new(&mut o.son, "Son"))
-                            .on_disabled_hover_text("Un GIF n'a pas de son");
+                        ui.add_enabled(!gif, egui::Checkbox::new(&mut o.son, t!("Son", "Sound")))
+                            .on_disabled_hover_text(t!("Un GIF n'a pas de son", "A GIF has no sound"));
                     });
                 });
             ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
                 if ui
-                    .button("Début ici")
-                    .on_hover_text("Place le début sur l'image affichée")
+                    .button(t!("Début ici", "Start here"))
+                    .on_hover_text(t!("Place le début sur l'image affichée", "Sets the start at the current frame"))
                     .clicked()
                 {
                     self.debut = self.position.min(self.fin - DUREE_MIN).max(0.0);
                 }
                 if ui
-                    .button("Fin ici")
-                    .on_hover_text("Place la fin sur l'image affichée")
+                    .button(t!("Fin ici", "End here"))
+                    .on_hover_text(t!("Place la fin sur l'image affichée", "Sets the end at the current frame"))
                     .clicked()
                 {
                     self.fin = self.position.max(self.debut + DUREE_MIN).min(self.duree);
                 }
                 ui.add_space(10.0);
-                ui.label(RichText::new(format!("Début {}", temps(self.debut))).color(theme::TEXTE));
+                ui.label(RichText::new(tf!("Début {}", "Start {}", temps(self.debut))).color(theme::TEXTE));
                 ui.label(theme::discret("·"));
-                ui.label(RichText::new(format!("Fin {}", temps(self.fin))).color(theme::TEXTE));
+                ui.label(RichText::new(tf!("Fin {}", "End {}", temps(self.fin))).color(theme::TEXTE));
                 ui.label(theme::discret("·"));
                 ui.label(
-                    RichText::new(format!(
+                    RichText::new(tf!(
                         "Gardé {:.1} s sur {:.1} s",
+                        "Kept {:.1} s of {:.1} s",
                         self.fin - self.debut,
                         self.duree
                     ))
                     .color(theme::accent_clair()),
                 );
-                ui.label(theme::discret(format!(
+                ui.label(theme::discret(tf!(
                     "· Image : {}",
+                    "· Frame: {}",
                     temps(self.position)
                 )));
             });

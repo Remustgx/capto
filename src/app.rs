@@ -91,10 +91,10 @@ impl OngletReglages {
     fn nom(self) -> &'static str {
         match self {
             OngletReglages::Capture => "Capture",
-            OngletReglages::Video => "Vidéo",
-            OngletReglages::Effets => "Effets",
-            OngletReglages::Apparence => "Apparence",
-            OngletReglages::Systeme => "Système",
+            OngletReglages::Video => t!("Vidéo", "Video"),
+            OngletReglages::Effets => t!("Effets", "Effects"),
+            OngletReglages::Apparence => t!("Apparence", "Appearance"),
+            OngletReglages::Systeme => t!("Système", "System"),
         }
     }
 }
@@ -277,7 +277,7 @@ impl App {
             courante_vue: None,
             maj: EtatMaj::demarrer(&cc.egui_ctx),
             etape: Etape::Repos,
-            statut: format!("{NOM} est prêt."),
+            statut: tf!("{NOM} est prêt.", "{NOM} is ready."),
             presse_papier: None,
             copie_auto: r.copie_auto,
             sauvegarde_auto: r.sauvegarde_auto,
@@ -418,7 +418,7 @@ impl App {
         ctx.show_viewport_immediate(
             egui::ViewportId::from_hash_of("capto-compte"),
             egui::ViewportBuilder::default()
-                .with_title(format!("{NOM} – départ"))
+                .with_title(tf!("{NOM} – départ", "{NOM} – countdown"))
                 .with_fullscreen(true)
                 .with_decorations(false)
                 .with_transparent(true)
@@ -516,9 +516,9 @@ impl App {
         self.etape = Etape::Capture { rx, mode, limite };
         let delai = self.delai;
         self.statut = if delai > 0 {
-            format!("Capture dans {delai} s…")
+            tf!("Capture dans {delai} s…", "Capturing in {delai} s…")
         } else {
-            "Capture en cours…".to_string()
+            t!("Capture en cours…", "Capturing…").to_string()
         };
         ctx.request_repaint_of(egui::ViewportId::ROOT);
 
@@ -540,13 +540,17 @@ impl App {
         let resultat = match rx.try_recv() {
             Ok(r) => r,
             Err(TryRecvError::Empty) if Instant::now() > *limite => {
-                Err("La capture ne répond pas (GNOME occupé ?) : réessaie.".to_string())
+                Err(t!(
+                    "La capture ne répond pas (GNOME occupé ?) : réessaie.",
+                    "Capture not responding (GNOME busy?): try again."
+                )
+                .to_string())
             }
             Err(TryRecvError::Empty) => {
                 ctx.request_repaint_after(Duration::from_millis(500));
                 return;
             }
-            Err(TryRecvError::Disconnected) => Err("La capture a planté".to_string()),
+            Err(TryRecvError::Disconnected) => Err(t!("La capture a planté", "Capture crashed").to_string()),
         };
 
         match resultat {
@@ -578,7 +582,7 @@ impl App {
         let issue = ctx.show_viewport_immediate(
             egui::ViewportId::from_hash_of("selection-zone"),
             egui::ViewportBuilder::default()
-                .with_title(format!("{NOM} – sélection"))
+                .with_title(tf!("{NOM} – sélection", "{NOM} – selection"))
                 .with_fullscreen(true)
                 .with_decorations(false)
                 .with_window_level(egui::WindowLevel::AlwaysOnTop),
@@ -588,7 +592,7 @@ impl App {
             selection::Issue::EnCours => {}
             selection::Issue::Annulee => {
                 self.etape = Etape::Repos;
-                self.statut = "Capture annulée".to_string();
+                self.statut = t!("Capture annulée", "Capture cancelled").to_string();
             }
             selection::Issue::Validee(image, zone) if pour_video => {
                 self.etape = Etape::Repos;
@@ -651,7 +655,7 @@ impl App {
             compte,
             ctx.clone(),
         ));
-        self.statut = "Enregistrement vidéo…".to_string();
+        self.statut = t!("Enregistrement vidéo…", "Recording video…").to_string();
     }
 
     fn ouvrir_bulle(&mut self, ctx: &egui::Context) {
@@ -662,7 +666,7 @@ impl App {
             ctx,
         ) {
             Ok(b) => self.bulle = Some(b),
-            Err(e) => self.statut = format!("Webcam : {e}"),
+            Err(e) => self.statut = tf!("Webcam : {e}", "Webcam: {e}"),
         }
     }
 
@@ -670,8 +674,8 @@ impl App {
     fn afficher_bulle(&mut self, ctx: &egui::Context) {
         let Some(b) = self.bulle.as_mut() else { return };
         if let Some(e) = b.erreur() {
-            self.statut = format!("Webcam : {e}");
-            self.message_systeme = Some(format!("Webcam : {e}"));
+            self.statut = tf!("Webcam : {e}", "Webcam: {e}");
+            self.message_systeme = Some(tf!("Webcam : {e}", "Webcam: {e}"));
             self.bulle = None;
             self.apercu_webcam = false;
             return;
@@ -721,8 +725,9 @@ impl App {
         self.compte_debut = None;
         match resultat {
             Ok(chemin) => {
-                self.statut = format!(
+                self.statut = tf!(
                     "Vidéo enregistrée : {}",
+                    "Video saved: {}",
                     chemin.file_name().unwrap_or_default().to_string_lossy()
                 );
                 self.ajouter_video(ctx, chemin);
@@ -772,7 +777,7 @@ impl App {
             ctx.request_repaint_of(egui::ViewportId::ROOT);
         });
         self.export_gif = Some((chemin, rx));
-        self.statut = "Export GIF en cours…".to_string();
+        self.statut = t!("Export GIF en cours…", "Exporting GIF…").to_string();
     }
 
     fn suivre_export_gif(&mut self) {
@@ -782,8 +787,9 @@ impl App {
         let Ok(resultat) = rx.try_recv() else { return };
         self.export_gif = None;
         self.statut = match resultat {
-            Ok(gif) => format!(
+            Ok(gif) => tf!(
                 "GIF prêt : {}",
+                "GIF ready: {}",
                 gif.file_name().unwrap_or_default().to_string_lossy()
             ),
             Err(e) => e,
@@ -795,7 +801,7 @@ impl App {
             return;
         };
         if let Err(e) = trash::delete(&v.chemin) {
-            self.statut = format!("Impossible de mettre à la corbeille : {e}");
+            self.statut = tf!("Impossible de mettre à la corbeille : {e}", "Cannot move to trash: {e}");
             return;
         }
         let gif = video::chemin_gif(&v.chemin);
@@ -808,7 +814,7 @@ impl App {
         } else {
             Some(index.min(self.videos.len() - 1))
         };
-        self.statut = "Vidéo mise à la corbeille".to_string();
+        self.statut = t!("Vidéo mise à la corbeille", "Video moved to trash").to_string();
     }
 
     fn terminer(&mut self, ctx: &egui::Context, image: RgbaImage) {
@@ -829,7 +835,7 @@ impl App {
     fn ajouter(&mut self, ctx: &egui::Context, image: RgbaImage, origine: Option<&str>) {
         let mut messages = Vec::new();
         if let Some(o) = origine {
-            messages.push(format!("Importée : {o}"));
+            messages.push(tf!("Importée : {o}", "Imported: {o}"));
         }
 
         // Nouvelle capture : effet automatique et filigrane, posés comme des
@@ -866,7 +872,7 @@ impl App {
             match sortie::sauvegarder(&image) {
                 Ok(p) => {
                     if origine.is_none() {
-                        messages.push("Enregistrée".to_string());
+                        messages.push(t!("Enregistrée", "Saved").to_string());
                     }
                     Some(p)
                 }
@@ -881,8 +887,8 @@ impl App {
 
         if self.copie_auto && origine.is_none() {
             match self.copier(&image) {
-                Ok(()) => messages.push("copiée dans le presse-papier".to_string()),
-                Err(e) => messages.push(format!("Presse-papier : {e}")),
+                Ok(()) => messages.push(t!("copiée dans le presse-papier", "copied to clipboard").to_string()),
+                Err(e) => messages.push(tf!("Presse-papier : {e}", "Clipboard: {e}")),
             }
         }
 
@@ -935,7 +941,7 @@ impl App {
                         // Une seule tentative : sinon on relirait le fichier
                         // à chaque image affichée (Capto tournait en boucle).
                         c.illisible = true;
-                        self.statut = format!("Impossible de lire l'image : {e}");
+                        self.statut = tf!("Impossible de lire l'image : {e}", "Cannot read the image: {e}");
                         return None;
                     }
                 }
@@ -1007,7 +1013,7 @@ impl App {
                     self.ajouter(ctx, img.to_rgba8(), Some(&nom));
                     self.ouvrir_editeur(ctx, self.historique.len() - 1);
                 }
-                Err(e) => self.statut = format!("Image illisible : {e}"),
+                Err(e) => self.statut = tf!("Image illisible : {e}", "Unreadable image: {e}"),
             }
         }
     }
@@ -1018,7 +1024,7 @@ impl App {
         }
         if let Some(chemin) = &self.historique[index].chemin {
             if let Err(e) = trash::delete(chemin) {
-                self.statut = format!("Impossible de mettre à la corbeille : {e}");
+                self.statut = tf!("Impossible de mettre à la corbeille : {e}", "Cannot move to trash: {e}");
                 return;
             }
             projet::supprimer(chemin);
@@ -1041,7 +1047,7 @@ impl App {
         } else {
             Some(index.min(self.historique.len() - 1))
         };
-        self.statut = "Capture mise à la corbeille".to_string();
+        self.statut = t!("Capture mise à la corbeille", "Screenshot moved to trash").to_string();
     }
 
     // ───────────────────────── Sorties ─────────────────────────
@@ -1065,8 +1071,8 @@ impl App {
             return;
         };
         self.statut = match self.copier(&image) {
-            Ok(()) => "Copiée dans le presse-papier".to_string(),
-            Err(e) => format!("Presse-papier : {e}"),
+            Ok(()) => t!("Copiée dans le presse-papier", "Copied to clipboard").to_string(),
+            Err(e) => tf!("Presse-papier : {e}", "Clipboard: {e}"),
         };
     }
 
@@ -1086,10 +1092,13 @@ impl App {
                     .file_name()
                     .map(|n| n.to_string_lossy().to_string())
                     .unwrap_or_default();
-                self.statut = format!("Enregistrée : {nom}");
+                self.statut = tf!("Enregistrée : {nom}", "Saved: {nom}");
                 if let Some((base, calques)) = &self.historique[index].projet {
                     if let Err(e) = projet::enregistrer(&p, base, calques) {
-                        self.statut = format!("Image enregistrée, annotations non gardées : {e}");
+                        self.statut = tf!(
+                            "Image enregistrée, annotations non gardées : {e}",
+                            "Image saved, annotations not kept: {e}"
+                        );
                     }
                 }
                 self.historique[index].chemin = Some(p);
@@ -1114,10 +1123,10 @@ impl App {
             chrono::Local::now().format("%Y-%m-%d_%H-%M-%S")
         );
         let choix = rfd::FileDialog::new()
-            .set_title("Enregistrer sous")
+            .set_title(t!("Enregistrer sous", "Save as"))
             .set_directory(sortie::dossier_captures())
             .set_file_name(nom)
-            .add_filter("Image PNG", &["png"])
+            .add_filter(t!("Image PNG", "PNG image"), &["png"])
             .save_file();
         let Some(mut chemin) = choix else {
             return;
@@ -1129,7 +1138,7 @@ impl App {
             chemin.set_extension("png");
         }
         self.statut = match sortie::sauvegarder_sur(image, &chemin) {
-            Ok(()) => format!("Enregistrée sous {}", chemin.display()),
+            Ok(()) => tf!("Enregistrée sous {}", "Saved as {}", chemin.display()),
             Err(e) => e,
         };
         self.notifier_editeur();
@@ -1191,7 +1200,7 @@ impl App {
                 (image, Calques::default())
             }
         };
-        let titre = format!("{NOM} – éditeur ({})", self.historique[index].nom);
+        let titre = tf!("{NOM} – éditeur ({})", "{NOM} – editor ({})", self.historique[index].nom);
         self.editeur = Some(Editeur::new(
             index,
             titre,
@@ -1224,8 +1233,8 @@ impl App {
             editeur::Action::Rien => {}
             editeur::Action::Copier(image) => {
                 self.statut = match self.copier(&image) {
-                    Ok(()) => "Copiée dans le presse-papier".to_string(),
-                    Err(e) => format!("Presse-papier : {e}"),
+                    Ok(()) => t!("Copiée dans le presse-papier", "Copied to clipboard").to_string(),
+                    Err(e) => tf!("Presse-papier : {e}", "Clipboard: {e}"),
                 };
                 self.notifier_editeur();
             }
@@ -1456,29 +1465,29 @@ impl App {
                 }
                 poignee
                     .on_hover_cursor(egui::CursorIcon::Grab)
-                    .on_hover_text("Glisser pour déplacer");
+                    .on_hover_text(t!("Glisser pour déplacer", "Drag to move"));
 
-                if theme::bouton(ui, Icone::Zone, Some("Zone"), Genre::Principal)
-                    .on_hover_text("Tracer un rectangle (Impr. écran)")
+                if theme::bouton(ui, Icone::Zone, Some(t!("Zone", "Area")), Genre::Principal)
+                    .on_hover_text(t!("Tracer un rectangle (Impr. écran)", "Draw a rectangle (Print Screen)"))
                     .clicked()
                 {
                     mode = Some(ModeCapture::Zone);
                 }
                 if cfg!(target_os = "linux")
                     && theme::bouton(ui, Icone::Fenetre, None, Genre::Normal)
-                        .on_hover_text("Fenêtre")
+                        .on_hover_text(t!("Fenêtre", "Window"))
                         .clicked()
                 {
                     mode = Some(ModeCapture::Fenetre);
                 }
                 if theme::bouton(ui, Icone::Ecran, None, Genre::Normal)
-                    .on_hover_text("Tout l'écran")
+                    .on_hover_text(t!("Tout l'écran", "Full screen"))
                     .clicked()
                 {
                     mode = Some(ModeCapture::Ecran);
                 }
                 if theme::bouton(ui, Icone::Video, None, Genre::Normal)
-                    .on_hover_text("Vidéo (zone ou écran entier)")
+                    .on_hover_text(t!("Vidéo (zone ou écran entier)", "Video (area or full screen)"))
                     .clicked()
                 {
                     mode = Some(ModeCapture::Video);
@@ -1489,7 +1498,7 @@ impl App {
                     (None, Genre::Normal)
                 };
                 if theme::bouton(ui, Icone::Minuteur, texte.as_deref(), genre)
-                    .on_hover_text("Retardateur (clic pour changer)")
+                    .on_hover_text(t!("Retardateur (clic pour changer)", "Timer (click to change)"))
                     .clicked()
                 {
                     changer_delai = true;
@@ -1499,7 +1508,7 @@ impl App {
                     ui.label(RichText::new("✔").color(theme::VERT).size(16.0));
                 }
                 if theme::bouton(ui, Icone::Agrandir, None, Genre::Normal)
-                    .on_hover_text("Ouvrir Capto (historique, réglages)")
+                    .on_hover_text(t!("Ouvrir Capto (historique, réglages)", "Open Capto (history, settings)"))
                     .clicked()
                 {
                     ouvrir = true;
@@ -1565,11 +1574,15 @@ impl App {
                 ui.painter().circle_filled(r.center(), 6.0, rouge);
 
                 let texte = if finalisation {
-                    "Finalisation de la vidéo…".to_string()
+                    t!("Finalisation de la vidéo…", "Finishing video…").to_string()
                 } else if preparation {
-                    "Préparation (choisis l'écran à partager)…".to_string()
+                    t!(
+                        "Préparation (choisis l'écran à partager)…",
+                        "Preparing (choose the screen to share)…"
+                    )
+                    .to_string()
                 } else if let Some(n) = compte {
-                    format!("Départ dans {n}…")
+                    tf!("Départ dans {n}…", "Starting in {n}…")
                 } else if en_pause {
                     format!("PAUSE  {:02}:{:02}", duree / 60, duree % 60)
                 } else {
@@ -1581,14 +1594,14 @@ impl App {
                     if finalisation {
                         ui.spinner();
                     } else {
-                        if theme::bouton(ui, Icone::Stop, Some("Arrêter"), Genre::Principal)
+                        if theme::bouton(ui, Icone::Stop, Some(t!("Arrêter", "Stop")), Genre::Principal)
                             .clicked()
                         {
                             arreter = true;
                         }
                         if video::PAUSE_POSSIBLE && !preparation && compte.is_none() {
                             let (icone, texte) = if en_pause {
-                                (Icone::Lire, "Reprendre")
+                                (Icone::Lire, t!("Reprendre", "Resume"))
                             } else {
                                 (Icone::Pause, "Pause")
                             };
@@ -1641,34 +1654,34 @@ impl App {
                 ui.horizontal_centered(|ui| {
                     theme::entete_logo(ui);
                     ui.add_space(20.0);
-                    if theme::bouton(ui, Icone::Zone, Some("Zone"), Genre::Principal)
-                        .on_hover_text("Tracer un rectangle · Impr. écran")
+                    if theme::bouton(ui, Icone::Zone, Some(t!("Zone", "Area")), Genre::Principal)
+                        .on_hover_text(t!("Tracer un rectangle · Impr. écran", "Draw a rectangle · Print Screen"))
                         .clicked()
                     {
                         mode = Some(ModeCapture::Zone);
                     }
                     if cfg!(target_os = "linux")
-                        && theme::bouton(ui, Icone::Fenetre, Some("Fenêtre"), Genre::Normal)
+                        && theme::bouton(ui, Icone::Fenetre, Some(t!("Fenêtre", "Window")), Genre::Normal)
                             .clicked()
                     {
                         mode = Some(ModeCapture::Fenetre);
                     }
-                    if theme::bouton(ui, Icone::Ecran, Some("Écran"), Genre::Normal).clicked() {
+                    if theme::bouton(ui, Icone::Ecran, Some(t!("Écran", "Screen")), Genre::Normal).clicked() {
                         mode = Some(ModeCapture::Ecran);
                     }
-                    if theme::bouton(ui, Icone::Video, Some("Vidéo"), Genre::Normal)
-                        .on_hover_text("Filmer une zone ou l'écran entier (MP4)")
+                    if theme::bouton(ui, Icone::Video, Some(t!("Vidéo", "Video")), Genre::Normal)
+                        .on_hover_text(t!("Filmer une zone ou l'écran entier (MP4)", "Record an area or the full screen (MP4)"))
                         .clicked()
                     {
                         mode = Some(ModeCapture::Video);
                     }
                     let (texte, genre) = if delai > 0 {
-                        (format!("Délai {delai} s"), Genre::Actif)
+                        (tf!("Délai {delai} s", "Delay {delai} s"), Genre::Actif)
                     } else {
-                        ("Sans délai".to_string(), Genre::Normal)
+                        (t!("Sans délai", "No delay").to_string(), Genre::Normal)
                     };
                     if theme::bouton(ui, Icone::Minuteur, Some(&texte), genre)
-                        .on_hover_text("Retardateur : pratique pour capturer un menu")
+                        .on_hover_text(t!("Retardateur : pratique pour capturer un menu", "Timer: handy for capturing a menu"))
                         .clicked()
                     {
                         changer_delai = true;
@@ -1681,7 +1694,7 @@ impl App {
                             Genre::Normal
                         };
                         if theme::bouton(ui, Icone::Reglages, None, genre)
-                            .on_hover_text("Réglages")
+                            .on_hover_text(t!("Réglages", "Settings"))
                             .clicked()
                         {
                             self.reglages_ouverts = !self.reglages_ouverts;
@@ -1689,8 +1702,11 @@ impl App {
                                 self.etat_effets = Some(effets::etat());
                             }
                         }
-                        if theme::bouton(ui, Icone::Bulle, Some("Signaler un bug"), Genre::Normal)
-                            .on_hover_text("Ouvre le formulaire de bug sur GitHub (version déjà remplie)")
+                        if theme::bouton(ui, Icone::Bulle, Some(t!("Signaler un bug", "Report a bug")), Genre::Normal)
+                            .on_hover_text(t!(
+                                "Ouvre le formulaire de bug sur GitHub (version déjà remplie)",
+                                "Opens the bug form on GitHub (version already filled in)"
+                            ))
                             .clicked()
                         {
                             sortie::ouvrir(std::path::Path::new(&crate::maj::page_bug()));
@@ -1711,7 +1727,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label(theme::discret(&self.statut));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(theme::discret("Glisse une image ici pour l'annoter"));
+                        ui.label(theme::discret(t!("Glisse une image ici pour l'annoter", "Drop an image here to annotate it")));
                     });
                 });
             });
@@ -1740,7 +1756,7 @@ impl App {
                 ui.horizontal(|ui| {
                     for (onglet, nom, n) in [
                         (Onglet::Images, "Images", self.historique.len()),
-                        (Onglet::Videos, "Vidéos", self.videos.len()),
+                        (Onglet::Videos, t!("Vidéos", "Videos"), self.videos.len()),
                     ] {
                         let texte = RichText::new(format!("{nom}  {n}")).size(15.0);
                         if ui.selectable_label(self.onglet == onglet, texte).clicked() {
@@ -1764,7 +1780,7 @@ impl App {
                                 }
                             }
                             if self.historique.is_empty() {
-                                ui.label(theme::discret("Rien pour l'instant."));
+                                ui.label(theme::discret(t!("Rien pour l'instant.", "Nothing yet.")));
                             }
                         }
                         Onglet::Videos => {
@@ -1784,7 +1800,10 @@ impl App {
                             }
                             if self.videos.is_empty() {
                                 ui.label(theme::discret(
-                                    "Aucune vidéo. Clique sur « Vidéo » pour filmer.",
+                                    t!(
+                                        "Aucune vidéo. Clique sur « Vidéo » pour filmer.",
+                                        "No videos. Click “Video” to record."
+                                    ),
                                 ));
                             }
                         }
@@ -1830,46 +1849,49 @@ impl App {
                     });
                     ui.add_space(4.0);
                     ui.horizontal_wrapped(|ui| {
-                        if theme::bouton(ui, Icone::Lire, Some("Lire"), Genre::Principal).clicked() {
+                        if theme::bouton(ui, Icone::Lire, Some(t!("Lire", "Play")), Genre::Principal).clicked() {
                             lire_video = true;
                         }
-                        if theme::bouton(ui, Icone::Ciseaux, Some("Couper / Exporter"), Genre::Normal)
+                        if theme::bouton(ui, Icone::Ciseaux, Some(t!("Couper / Exporter", "Trim / Export")), Genre::Normal)
                             .on_hover_text(
-                                "Couper le début et la fin, choisir le format, la qualité, la taille…",
+                                t!(
+                                    "Couper le début et la fin, choisir le format, la qualité, la taille…",
+                                    "Trim the start and end, choose format, quality, size…"
+                                ),
                             )
                             .clicked()
                         {
                             couper_video = true;
                         }
                         let texte_gif = if export_en_cours {
-                            "Export…"
+                            t!("Export…", "Exporting…")
                         } else if gif_existe {
-                            "Refaire le GIF"
+                            t!("Refaire le GIF", "Redo GIF")
                         } else {
-                            "GIF rapide"
+                            t!("GIF rapide", "Quick GIF")
                         };
                         if theme::bouton(ui, Icone::Gif, Some(texte_gif), Genre::Normal)
-                            .on_hover_text("12 images/s, 960 px de large au plus")
+                            .on_hover_text(t!("12 images/s, 960 px de large au plus", "12 fps, 960 px wide at most"))
                             .clicked()
                             && !export_en_cours
                         {
                             gif = true;
                         }
                         if gif_existe
-                            && theme::bouton(ui, Icone::Gif, Some("Voir le GIF"), Genre::Normal)
+                            && theme::bouton(ui, Icone::Gif, Some(t!("Voir le GIF", "View GIF")), Genre::Normal)
                                 .clicked()
                         {
                             ouvrir_gif = true;
                         }
                         theme::separateur(ui);
                         if theme::bouton(ui, Icone::Dossier, None, Genre::Normal)
-                            .on_hover_text("Ouvrir le dossier des vidéos")
+                            .on_hover_text(t!("Ouvrir le dossier des vidéos", "Open videos folder"))
                             .clicked()
                         {
                             sortie::ouvrir_dossier(&video::dossier_videos());
                         }
                         if theme::bouton(ui, Icone::Corbeille, None, Genre::Normal)
-                            .on_hover_text("Mettre à la corbeille")
+                            .on_hover_text(t!("Mettre à la corbeille", "Move to trash"))
                             .clicked()
                         {
                             supprimer_video = true;
@@ -1903,7 +1925,7 @@ impl App {
                             // (Pas de roue qui tourne : elle redessinait sans fin
                             // quand une vidéo n'a pas d'aperçu.)
                             ui.centered_and_justified(|ui| {
-                                ui.label(theme::discret("Aperçu indisponible"))
+                                ui.label(theme::discret(t!("Aperçu indisponible", "Preview unavailable")))
                             });
                         }
                     }
@@ -1916,15 +1938,18 @@ impl App {
                         icones::dessiner(ui.painter(), r.shrink(18.0), Icone::Video, theme::accent());
                         ui.add_space(14.0);
                         ui.label(
-                            RichText::new("Aucune vidéo pour l'instant")
+                            RichText::new(t!("Aucune vidéo pour l'instant", "No videos yet"))
                                 .size(20.0)
                                 .color(theme::TEXTE),
                         );
                         ui.label(theme::discret(
-                            "Choisis une zone (ou Entrée pour tout l'écran), puis Arrêter dans le widget.",
+                            t!(
+                                "Choisis une zone (ou Entrée pour tout l'écran), puis Arrêter dans le widget.",
+                                "Choose an area (or Enter for full screen), then Stop in the widget."
+                            ),
                         ));
                         ui.add_space(14.0);
-                        if theme::bouton(ui, Icone::Video, Some("Filmer l'écran"), Genre::Principal)
+                        if theme::bouton(ui, Icone::Video, Some(t!("Filmer l'écran", "Record screen")), Genre::Principal)
                             .clicked()
                         {
                             mode = Some(ModeCapture::Video);
@@ -1945,29 +1970,29 @@ impl App {
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if theme::bouton(ui, Icone::Corbeille, None, Genre::Normal)
-                                .on_hover_text("Mettre à la corbeille")
+                                .on_hover_text(t!("Mettre à la corbeille", "Move to trash"))
                                 .clicked()
                             {
                                 supprimer = true;
                             }
                             if theme::bouton(ui, Icone::Dossier, None, Genre::Normal)
-                                .on_hover_text("Ouvrir le dossier")
+                                .on_hover_text(t!("Ouvrir le dossier", "Open folder"))
                                 .clicked()
                             {
                                 sortie::ouvrir_dossier(&sortie::dossier_captures());
                             }
                             if theme::bouton(ui, Icone::Enregistrer, None, Genre::Normal)
-                                .on_hover_text("Enregistrer")
+                                .on_hover_text(t!("Enregistrer", "Save"))
                                 .clicked()
                             {
                                 enregistrer = true;
                             }
-                            if theme::bouton(ui, Icone::Copier, Some("Copier"), Genre::Normal)
+                            if theme::bouton(ui, Icone::Copier, Some(t!("Copier", "Copy")), Genre::Normal)
                                 .clicked()
                             {
                                 copier = true;
                             }
-                            if theme::bouton(ui, Icone::Editer, Some("Éditer"), Genre::Principal)
+                            if theme::bouton(ui, Icone::Editer, Some(t!("Éditer", "Edit")), Genre::Principal)
                                 .clicked()
                             {
                                 editer = true;
@@ -1991,9 +2016,9 @@ impl App {
                         // Pas de roue qui tourne : elle redessine la fenêtre
                         // sans arrêt. L'aperçu s'affichera dès qu'il est prêt.
                         let texte = if c.illisible {
-                            "Image illisible (fichier abîmé ou déplacé)"
+                            t!("Image illisible (fichier abîmé ou déplacé)", "Unreadable image (file damaged or moved)")
                         } else {
-                            "Chargement de l'aperçu…"
+                            t!("Chargement de l'aperçu…", "Loading preview…")
                         };
                         ui.centered_and_justified(|ui| ui.label(theme::discret(texte)));
                     }
@@ -2005,18 +2030,21 @@ impl App {
                         icones::logo(ui.painter(), r, theme::accent());
                         ui.add_space(14.0);
                         ui.label(
-                            RichText::new("Aucune capture pour l'instant")
+                            RichText::new(t!("Aucune capture pour l'instant", "No screenshots yet"))
                                 .size(20.0)
                                 .color(theme::TEXTE),
                         );
                         ui.label(theme::discret(
-                            "Appuie sur Impr. écran, clique sur Zone, ou glisse une image ici.",
+                            t!(
+                                "Appuie sur Impr. écran, clique sur Zone, ou glisse une image ici.",
+                                "Press Print Screen, click Area, or drop an image here."
+                            ),
                         ));
                         ui.add_space(14.0);
                         if theme::bouton(
                             ui,
                             Icone::Zone,
-                            Some("Nouvelle capture"),
+                            Some(t!("Nouvelle capture", "New screenshot")),
                             Genre::Principal,
                         )
                         .clicked()
@@ -2083,8 +2111,9 @@ impl App {
                 if let Some(m) = self.montage.take() {
                     self.options_export = m.options;
                 }
-                self.statut = format!(
+                self.statut = tf!(
                     "Exportée : {}",
+                    "Exported: {}",
                     chemin.file_name().unwrap_or_default().to_string_lossy()
                 );
                 // Les MP4 rejoignent la liste ; les WebM et GIF restent dans le dossier.

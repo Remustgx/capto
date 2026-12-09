@@ -128,9 +128,15 @@ impl Selection {
                             peintre,
                             ecran.center_top() + vec2(-210.0, 24.0),
                             if self.pour_video {
-                                "Vidéo — glisser : zone à filmer · Entrée : tout l'écran · Échap : annuler"
+                                t!(
+                                    "Vidéo — glisser : zone à filmer · Entrée : tout l'écran · Échap : annuler",
+                                    "Video — drag: area to record · Enter: full screen · Esc: cancel"
+                                )
                             } else {
-                                "Glisser : zone · Entrée : tout l'écran · Échap : annuler"
+                                t!(
+                                    "Glisser : zone · Entrée : tout l'écran · Échap : annuler",
+                                    "Drag: area · Enter: full screen · Esc: cancel"
+                                )
                             },
                         );
                     }

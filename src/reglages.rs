@@ -32,10 +32,10 @@ impl Coin {
 
     pub fn nom(self) -> &'static str {
         match self {
-            Coin::HautGauche => "En haut à gauche",
-            Coin::HautDroite => "En haut à droite",
-            Coin::BasGauche => "En bas à gauche",
-            Coin::BasDroite => "En bas à droite",
+            Coin::HautGauche => t!("En haut à gauche", "Top left"),
+            Coin::HautDroite => t!("En haut à droite", "Top right"),
+            Coin::BasGauche => t!("En bas à gauche", "Bottom left"),
+            Coin::BasDroite => t!("En bas à droite", "Bottom right"),
         }
     }
 }
@@ -57,9 +57,9 @@ impl TailleFiligrane {
 
     pub fn nom(self) -> &'static str {
         match self {
-            TailleFiligrane::Petite => "Petite",
-            TailleFiligrane::Moyenne => "Moyenne",
-            TailleFiligrane::Grande => "Grande",
+            TailleFiligrane::Petite => t!("Petite", "Small"),
+            TailleFiligrane::Moyenne => t!("Moyenne", "Medium"),
+            TailleFiligrane::Grande => t!("Grande", "Large"),
         }
     }
 
@@ -90,9 +90,9 @@ impl CouleurFiligrane {
 
     pub fn nom(self) -> &'static str {
         match self {
-            CouleurFiligrane::Blanc => "Blanc",
-            CouleurFiligrane::Noir => "Noir",
-            CouleurFiligrane::Accent => "Couleur d'accent",
+            CouleurFiligrane::Blanc => t!("Blanc", "White"),
+            CouleurFiligrane::Noir => t!("Noir", "Black"),
+            CouleurFiligrane::Accent => t!("Couleur d'accent", "Accent color"),
         }
     }
 
@@ -354,7 +354,7 @@ pub const RACCOURCIS_PROPOSES: [&str; 13] = [
 /// « <Ctrl><Shift>r » → « Ctrl+Maj+R » (pour l'affichage).
 pub fn nom_raccourci(r: &str) -> String {
     if r.trim().is_empty() {
-        return "Aucun".to_string();
+        return t!("Aucun", "None").to_string();
     }
     let mut parties = Vec::new();
     let mut reste = r.trim();
@@ -362,7 +362,7 @@ pub fn nom_raccourci(r: &str) -> String {
         let Some(fin) = debut.find('>') else { break };
         parties.push(match debut[..fin].to_ascii_lowercase().as_str() {
             "ctrl" | "control" | "primary" => "Ctrl".to_string(),
-            "shift" => "Maj".to_string(),
+            "shift" => t!("Maj", "Shift").to_string(),
             "alt" => "Alt".to_string(),
             "super" => "Super".to_string(),
             autre => autre.to_string(),
@@ -370,7 +370,7 @@ pub fn nom_raccourci(r: &str) -> String {
         reste = &debut[fin + 1..];
     }
     parties.push(match reste {
-        "Print" => "Impr. écran".to_string(),
+        "Print" => t!("Impr. écran", "Print Screen").to_string(),
         t if t.chars().count() == 1 => t.to_uppercase(),
         t => t.to_string(),
     });
