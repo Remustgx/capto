@@ -379,6 +379,12 @@ impl App {
                         }
                         }
                         OngletReglages::Apparence => {
+                            ui.label(RichText::new(t!("Langue", "Language")).strong());
+                            for l in crate::langue::Langue::TOUTES {
+                                ui.radio_value(&mut self.langue, l, l.nom());
+                            }
+                            ui.add_space(6.0);
+                            ui.separator();
                             ui.label(RichText::new("Widget").strong());
                             ui.checkbox(
                                 &mut self.widget_visible,

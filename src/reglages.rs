@@ -214,6 +214,7 @@ pub struct Reglages {
     pub effets_video: OptionsEffets,
     // Apparence / système
     pub accent: Accent,
+    pub langue: crate::langue::Langue,
     pub demarrage: bool,
     /// Widget affiché en haut de l'écran (sinon : raccourcis et menu seulement).
     pub widget: bool,
@@ -239,6 +240,7 @@ impl Default for Reglages {
             export: OptionsExport::default(),
             effets_video: OptionsEffets::default(),
             accent: Accent::Orange,
+            langue: crate::langue::Langue::Systeme,
             demarrage: false,
             widget: true,
             webcam: Webcam::default(),

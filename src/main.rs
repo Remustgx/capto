@@ -3,6 +3,8 @@
 // Windows : pas de fenêtre de console noire derrière Capto (version finale).
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+#[macro_use]
+mod langue;
 mod app;
 mod bibliotheque;
 mod bureau;

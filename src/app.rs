@@ -148,6 +148,7 @@ pub struct App {
     effets_auto: rendu::Effets,
     filigrane: Filigrane,
     accent: theme::Accent,
+    langue: crate::langue::Langue,
     demarrage: bool,
     /// Widget affiché (réglage « Afficher le widget »).
     widget_visible: bool,
@@ -219,6 +220,7 @@ impl App {
         ecouteur: Option<ipc::Ecouteur>,
     ) -> Self {
         let r = Reglages::charger();
+        crate::langue::definir(r.langue);
         theme::definir_accent(r.accent);
         sortie::definir_format(r.format_image);
         theme::appliquer(&cc.egui_ctx);
@@ -294,6 +296,7 @@ impl App {
             effets_auto: r.effets_auto,
             filigrane: r.filigrane.clone(),
             accent: r.accent,
+            langue: r.langue,
             // Le fichier d'autostart fait foi (on a pu l'effacer à la main).
             demarrage: bureau::demarrage_actif(),
             widget_visible: r.widget,
@@ -464,6 +467,7 @@ impl App {
             export: self.options_export,
             effets_video: self.options_effets,
             accent: self.accent,
+            langue: self.langue,
             demarrage: self.demarrage,
             widget: self.widget_visible,
             webcam: self.webcam.clone(),
@@ -477,6 +481,7 @@ impl App {
         if r == self.reglages_enregistres {
             return;
         }
+        crate::langue::definir(r.langue);
         theme::definir_accent(r.accent);
         sortie::definir_format(r.format_image);
         r.enregistrer();
