@@ -144,6 +144,7 @@ pub use imp::{
 mod imp {
     use super::*;
     use std::process::{Command, Stdio};
+    use crate::raccourci::{gsettings, gv, liste_gv};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::{self, Sender};
     use std::sync::{Arc, Mutex};
@@ -151,11 +152,6 @@ mod imp {
 
     fn dossier_extension() -> Option<std::path::PathBuf> {
         Some(dirs::data_dir()?.join("gnome-shell/extensions").join(UUID))
-    }
-
-    /// Chaîne au format GVariant : 'texte' avec les ' et \ échappés.
-    fn gv(s: &str) -> String {
-        format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"))
     }
 
     fn appel(methode: &str, args: &[String]) -> Result<String, String> {
@@ -174,18 +170,6 @@ mod imp {
             .stdin(Stdio::null())
             .output()
             .map_err(|e| format!("gdbus introuvable ({e})"))?;
-        if sortie.status.success() {
-            Ok(String::from_utf8_lossy(&sortie.stdout).trim().to_string())
-        } else {
-            Err(String::from_utf8_lossy(&sortie.stderr).trim().to_string())
-        }
-    }
-
-    fn gsettings(args: &[&str]) -> Result<String, String> {
-        let sortie = Command::new("gsettings")
-            .args(args)
-            .output()
-            .map_err(|e| format!("gsettings introuvable : {e}"))?;
         if sortie.status.success() {
             Ok(String::from_utf8_lossy(&sortie.stdout).trim().to_string())
         } else {
@@ -258,15 +242,7 @@ mod imp {
             .status();
         let _ = gsettings(&["set", "org.gnome.shell", "disable-user-extensions", "false"]);
         if let Ok(actuelle) = gsettings(&["get", "org.gnome.shell", "enabled-extensions"]) {
-            let mut liste: Vec<String> = actuelle
-                .trim_start_matches("@as")
-                .trim()
-                .trim_start_matches('[')
-                .trim_end_matches(']')
-                .split(',')
-                .map(|s| s.trim().trim_matches('\'').to_string())
-                .filter(|s| !s.is_empty())
-                .collect();
+            let mut liste = liste_gv(&actuelle);
             if !liste.iter().any(|u| u == UUID) {
                 liste.push(UUID.to_string());
                 let valeur = format!(
@@ -497,6 +473,9 @@ mod imp {
             }
         };
 
+        // shortcut: fetch_events() bloque, donc un appareil inactif garde son fil
+        // et son /dev/input ouverts après l'arrêt (le non-bloquant demande libc/nix,
+        // absents) ; à revoir si les fils s'accumulent (evdev ≥ 0.13 ou dépendance libc).
         while !arret.load(Ordering::Relaxed) {
             let Ok(evenements) = appareil.fetch_events() else {
                 return;

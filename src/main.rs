@@ -11,6 +11,7 @@ mod editeur;
 mod effets;
 mod icones;
 mod ipc;
+mod maj;
 mod montage;
 mod polices;
 mod projet;
@@ -57,12 +58,25 @@ fn main() -> eframe::Result {
         Some(ModeCapture::Video) => "video",
         None => "afficher",
     };
-    if ipc::envoyer(message) {
+    // Lancé par une mise à jour : l'ancien Capto est en train de se fermer,
+    // on attend qu'il libère son verrou au lieu de lui passer la main.
+    let apres_maj = std::env::var_os(maj::VARIABLE).is_some();
+    if !apres_maj && ipc::envoyer(message) {
         return Ok(());
+    }
+    let mut instance = ipc::verrouiller();
+    if apres_maj {
+        for _ in 0..75 {
+            if !matches!(instance, ipc::Instance::DejaLancee) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            instance = ipc::verrouiller();
+        }
     }
     // Un seul Capto à la fois, garanti par un verrou : si un autre est en
     // train de démarrer, on attend qu'il réponde au lieu d'en ouvrir un second.
-    let _verrou = match ipc::verrouiller() {
+    let _verrou = match instance {
         ipc::Instance::DejaLancee => {
             for _ in 0..25 {
                 std::thread::sleep(std::time::Duration::from_millis(200));

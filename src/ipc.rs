@@ -10,7 +10,8 @@
 
 use eframe::egui;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 /// Commandes acceptées (tout le reste est ignoré).
@@ -24,11 +25,25 @@ fn lire_commande(flux: impl Read) -> Option<String> {
     COMMANDES.contains(&ligne).then(|| ligne.to_string())
 }
 
+/// Entrée directe dans la file des commandes (raccourcis Windows), sans port.
+static LOCAL: OnceLock<(Sender<String>, egui::Context)> = OnceLock::new();
+
+/// Dépose une commande dans la file de Capto, même si le port est pris.
+#[cfg_attr(not(windows), allow(dead_code))] // seuls les raccourcis Windows s'en servent
+pub fn envoyer_local(commande: &str) {
+    if let Some((tx, ctx)) = LOCAL.get() {
+        if tx.send(commande.to_string()).is_ok() {
+            ctx.request_repaint_of(egui::ViewportId::ROOT);
+        }
+    }
+}
+
 fn transmettre(
     commandes: impl Iterator<Item = Option<String>> + Send + 'static,
     ctx: egui::Context,
 ) -> Receiver<String> {
     let (tx, rx) = mpsc::channel();
+    let _ = LOCAL.set((tx.clone(), ctx.clone()));
     std::thread::spawn(move || {
         for commande in commandes.flatten() {
             if tx.send(commande).is_err() {
@@ -107,7 +122,8 @@ mod imp {
     use super::*;
     use std::net::{SocketAddr, TcpListener, TcpStream};
 
-    pub struct Ecouteur(TcpListener, String);
+    /// Sans port (pris par un autre programme) : seule la file locale marche.
+    pub struct Ecouteur(Option<TcpListener>, String);
 
     fn adresse() -> SocketAddr {
         SocketAddr::from(([127, 0, 0, 1], 47613))
@@ -148,17 +164,20 @@ mod imp {
         }
     }
 
+    /// Toujours Some : même sans port, l'appli doit recevoir les raccourcis.
     pub fn reserver() -> Option<Ecouteur> {
-        let ecouteur = TcpListener::bind(adresse()).ok()?;
         let jeton = nouveau_jeton();
-        crate::securite::ecrire_prive(&fichier_jeton()?, jeton.as_bytes()).ok()?;
+        let ecouteur = TcpListener::bind(adresse()).ok().filter(|_| {
+            fichier_jeton()
+                .is_some_and(|f| crate::securite::ecrire_prive(&f, jeton.as_bytes()).is_ok())
+        });
         Some(Ecouteur(ecouteur, jeton))
     }
 
     pub fn ecouter(e: Ecouteur, ctx: egui::Context) -> Receiver<String> {
         let Ecouteur(ecouteur, jeton) = e;
         let commandes = std::iter::from_fn(move || {
-            let Ok((flux, _)) = ecouteur.accept() else {
+            let Ok((flux, _)) = ecouteur.as_ref()?.accept() else {
                 std::thread::sleep(Duration::from_millis(50));
                 return Some(None);
             };

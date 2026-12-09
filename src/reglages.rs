@@ -11,6 +11,7 @@ use crate::theme::{self, Accent};
 use eframe::egui::{pos2, Color32};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub enum Coin {
@@ -264,11 +265,27 @@ impl Reglages {
         let Ok(texte) = serde_json::to_string_pretty(self) else {
             return;
         };
-        // Fichier lisible par l'utilisateur seul (droits 600).
-        std::thread::spawn(move || {
-            let _ = crate::securite::ecrire_prive(&f, texte.as_bytes());
-        });
+        enregistrer_texte(f, texte);
     }
+}
+
+/// Dernier texte à écrire, et verrou qui empêche deux écritures en même temps
+/// (elles partagent le même fichier temporaire).
+static DERNIER: Mutex<Option<String>> = Mutex::new(None);
+static ECRITURE: Mutex<()> = Mutex::new(());
+
+/// Écrit en arrière-plan ; appelée à chaque image pendant un réglage, seule
+/// la version la plus récente est écrite, jamais deux à la fois.
+fn enregistrer_texte(f: PathBuf, texte: String) -> std::thread::JoinHandle<()> {
+    *DERNIER.lock().unwrap_or_else(PoisonError::into_inner) = Some(texte);
+    std::thread::spawn(move || {
+        let _verrou = ECRITURE.lock().unwrap_or_else(PoisonError::into_inner);
+        let texte = DERNIER.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if let Some(texte) = texte {
+            // Fichier lisible par l'utilisateur seul (droits 600).
+            let _ = crate::securite::ecrire_prive(&f, texte.as_bytes());
+        }
+    })
 }
 
 /// Bulle webcam pendant les enregistrements.
@@ -356,4 +373,24 @@ pub fn nom_raccourci(r: &str) -> String {
         t => t.to_string(),
     });
     parties.join("+")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ecritures_simultanees_gardent_la_derniere() {
+        let dossier = std::env::temp_dir().join(format!("capto_test_{}", std::process::id()));
+        let f = dossier.join("reglages.json");
+        let fils: Vec<_> = (0..50)
+            .map(|i| enregistrer_texte(f.clone(), format!("{{\"n\":{i}}}")))
+            .collect();
+        for fil in fils {
+            fil.join().unwrap();
+        }
+        let lu = std::fs::read_to_string(&f).unwrap();
+        let _ = std::fs::remove_dir_all(&dossier);
+        assert_eq!(lu, "{\"n\":49}");
+    }
 }

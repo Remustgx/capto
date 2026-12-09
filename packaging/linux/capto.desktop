@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Capto
+Comment=Capture d'écran, annotations et vidéo
+Exec=capto --principale
+Icon=capto
+Terminal=false
+Categories=Graphics;Utility;
+Keywords=capture;screenshot;écran;vidéo;gif;
+StartupWMClass=capto
+StartupNotify=false

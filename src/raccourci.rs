@@ -28,7 +28,7 @@ mod imp {
         ("capto-video", "Capto (vidéo)", "--video"),
     ];
 
-    fn gsettings(args: &[&str]) -> Result<String, String> {
+    pub(crate) fn gsettings(args: &[&str]) -> Result<String, String> {
         let sortie = Command::new("gsettings")
             .args(args)
             .output()
@@ -44,11 +44,11 @@ mod imp {
     }
 
     /// Chaîne au format GVariant : 'texte' avec les ' et \ échappés.
-    fn gv(s: &str) -> String {
+    pub(crate) fn gv(s: &str) -> String {
         format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"))
     }
 
-    fn liste_gv(texte: &str) -> Vec<String> {
+    pub(crate) fn liste_gv(texte: &str) -> Vec<String> {
         texte
             .trim_start_matches("@as")
             .trim()
@@ -84,11 +84,19 @@ mod imp {
             .collect();
 
         // 1. Libérer nos touches si GNOME les garde pour ses propres outils.
+        const CLES: &str = "org.gnome.shell.keybindings";
         for cle in GNOME {
-            if let Ok(v) = gsettings(&["get", "org.gnome.shell.keybindings", cle]) {
-                if liste_gv(&v).iter().any(|t| voulues.contains(t)) {
-                    let _ = gsettings(&["set", "org.gnome.shell.keybindings", cle, "[]"]);
-                }
+            let Ok(v) = gsettings(&["get", CLES, cle]) else { continue };
+            let mut actuelles = liste_gv(&v);
+            // Vide (sans doute vidé par Capto) : GNOME récupère sa touche par
+            // défaut, sauf si Capto la veut toujours (vidée de nouveau juste après).
+            if actuelles.is_empty() && gsettings(&["reset", CLES, cle]).is_ok() {
+                actuelles = gsettings(&["get", CLES, cle])
+                    .map(|v| liste_gv(&v))
+                    .unwrap_or_default();
+            }
+            if actuelles.iter().any(|t| voulues.contains(t)) {
+                let _ = gsettings(&["set", CLES, cle, "[]"]);
             }
         }
 
@@ -158,6 +166,9 @@ mod imp {
 }
 
 #[cfg(target_os = "linux")]
+pub(crate) use imp::{gsettings, gv, liste_gv};
+
+#[cfg(target_os = "linux")]
 pub fn installer(r: &Raccourcis) -> Result<String, String> {
     imp::installer(r)
 }
@@ -172,7 +183,7 @@ pub fn actualiser_en_arriere_plan() {
 // ───────────────────────── Windows ─────────────────────────
 //
 // Pas de GNOME : Capto enregistre lui-même des raccourcis globaux. Un appui
-// envoie la commande à Capto par le même canal privé qu'un second lancement.
+// dépose la commande directement dans la file des commandes de Capto.
 
 #[cfg(windows)]
 mod win {
@@ -217,7 +228,7 @@ mod win {
     }
 
     pub fn installer(r: &Raccourcis) -> Result<String, String> {
-        // À chaque appui : on transmet la commande à Capto lui-même.
+        // À chaque appui : on transmet la commande à Capto lui-même (sans le port).
         GlobalHotKeyEvent::set_event_handler(Some(|e: GlobalHotKeyEvent| {
             if e.state != HotKeyState::Pressed {
                 return;
@@ -227,7 +238,7 @@ mod win {
                 .ok()
                 .and_then(|c| c.as_ref().and_then(|c| c.get(&e.id).copied()));
             if let Some(c) = commande {
-                std::thread::spawn(move || crate::ipc::envoyer(c));
+                crate::ipc::envoyer_local(c);
             }
         }));
 
@@ -308,3 +319,34 @@ pub fn activer_au_demarrage(_r: &Raccourcis) {}
 
 #[cfg(not(target_os = "linux"))]
 pub fn actualiser_en_arriere_plan() {}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::{gv, liste_gv};
+    use crate::reglages::nom_raccourci;
+
+    #[test]
+    fn listes_gvariant() {
+        assert!(liste_gv("@as []").is_empty());
+        assert!(liste_gv("[]").is_empty());
+        assert_eq!(liste_gv("['a']"), ["a"]);
+        assert_eq!(
+            liste_gv("['/org/x/', '/org/y/']"),
+            ["/org/x/", "/org/y/"]
+        );
+    }
+
+    #[test]
+    fn echappement_gvariant() {
+        assert_eq!(gv("l'a"), r"'l\'a'");
+        assert_eq!(gv(r"a\b"), r"'a\\b'");
+    }
+
+    #[test]
+    fn noms_raccourcis() {
+        assert_eq!(nom_raccourci(""), "Aucun");
+        assert_eq!(nom_raccourci("Print"), "Impr. écran");
+        assert_eq!(nom_raccourci("<Ctrl><Shift>r"), "Ctrl+Maj+R");
+        assert_eq!(nom_raccourci("<Super><Shift>s"), "Super+Maj+S");
+    }
+}

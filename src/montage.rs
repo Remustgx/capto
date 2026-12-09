@@ -188,13 +188,26 @@ pub fn exporter(
     let coupee = debut > 0.05 || fin < duree_totale - 0.05;
     let suffixe = if coupee { "coupee" } else { "export" };
     let sortie = nom_sortie(mp4, suffixe, o.format.extension());
+    exporter_vers(mp4, debut, fin, o, sortie)
+}
 
+/// Comme `exporter`, mais vers un chemin imposé (écrasé s'il existe).
+/// `fin` infinie : jusqu'au bout de la vidéo.
+pub(crate) fn exporter_vers(
+    mp4: &Path,
+    debut: f64,
+    fin: f64,
+    o: &OptionsExport,
+    sortie: PathBuf,
+) -> Result<PathBuf, String> {
     let mut args: Vec<String> = vec!["-y".into(), "-v".into(), "error".into()];
     if debut > 0.0 {
         args.extend(["-ss".into(), format!("{debut:.3}")]);
     }
     args.extend(["-i".into(), mp4.display().to_string()]);
-    args.extend(["-t".into(), format!("{:.3}", (fin - debut).max(DUREE_MIN))]);
+    if fin.is_finite() {
+        args.extend(["-t".into(), format!("{:.3}", (fin - debut).max(DUREE_MIN))]);
+    }
 
     // Filtres image : cadence, puis taille.
     let mut filtres: Vec<String> = Vec::new();

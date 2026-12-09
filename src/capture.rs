@@ -75,10 +75,13 @@ mod imp {
     use image::RgbaImage;
 
     pub fn capturer(_mode: ModeCapture) -> Result<RgbaImage, String> {
-        let ecran = xcap::Monitor::all()
-            .map_err(|e| format!("Écrans introuvables : {e}"))?
+        // L'écran principal (le premier de la liste ne l'est pas toujours) ;
+        // à défaut, le premier trouvé.
+        let ecrans = xcap::Monitor::all().map_err(|e| format!("Écrans introuvables : {e}"))?;
+        let principal = ecrans.iter().position(|m| m.is_primary().unwrap_or(false));
+        let ecran = ecrans
             .into_iter()
-            .next()
+            .nth(principal.unwrap_or(0))
             .ok_or_else(|| "Aucun écran trouvé".to_string())?;
 
         let brute = ecran

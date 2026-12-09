@@ -285,25 +285,32 @@ fn attendre_arret(arret: &Receiver<()>, surveille: &mut Child) {
 }
 
 /// Attend la fin d'un processus, et le tue s'il traîne.
-fn attendre_fin(enfant: &mut Child, delai: Duration) {
+/// Vrai s'il s'est terminé de lui-même et sans erreur.
+fn attendre_fin(enfant: &mut Child, delai: Duration) -> bool {
     let debut = Instant::now();
     while debut.elapsed() < delai {
-        if let Ok(Some(_)) = enfant.try_wait() {
-            return;
+        if let Ok(Some(statut)) = enfant.try_wait() {
+            return statut.success();
         }
         std::thread::sleep(Duration::from_millis(100));
     }
     let _ = enfant.kill();
     let _ = enfant.wait();
+    false
 }
 
+/// ffmpeg peut encore encoder les images en attente puis réécrire tout le
+/// fichier (faststart) : le tuer trop tôt laisserait un MP4 illisible.
+const DELAI_FFMPEG: Duration = Duration::from_secs(600);
+
 fn verifier_resultat(
+    ffmpeg_ok: bool,
     sortie: &Path,
     journal_ffmpeg: &Path,
     autre: Option<&Path>,
 ) -> Result<PathBuf, String> {
     let taille = std::fs::metadata(sortie).map(|m| m.len()).unwrap_or(0);
-    if taille > 0 {
+    if ffmpeg_ok && taille > 0 {
         return Ok(sortie.to_path_buf());
     }
     let mut detail = fin_du_journal(journal_ffmpeg);
@@ -620,7 +627,7 @@ fn encoder(
             .status();
         attendre_fin(son, Duration::from_secs(3));
     }
-    attendre_fin(&mut ffmpeg, Duration::from_secs(15));
+    let ffmpeg_ok = attendre_fin(&mut ffmpeg, DELAI_FFMPEG);
     if let Some((_, tube)) = &micro {
         // Si ffmpeg n'a jamais ouvert le tube, le fil d'écriture attend encore :
         // une ouverture en lecture (non bloquante) le libère.
@@ -634,7 +641,7 @@ fn encoder(
     // Les fils du son se terminent d'eux-mêmes (fin du flux ou tube fermé).
     drop(relais_son);
 
-    verifier_resultat(sortie, &journal_ffmpeg, Some(journal_gst.as_path()))
+    verifier_resultat(ffmpeg_ok, sortie, &journal_ffmpeg, Some(journal_gst.as_path()))
 }
 
 /// Recopie un flux Y4M image par image, sauf pendant la pause.
@@ -794,8 +801,8 @@ fn enregistrer(
     if let Some(entree) = ffmpeg.stdin.as_mut() {
         let _ = entree.write_all(b"q");
     }
-    attendre_fin(&mut ffmpeg, Duration::from_secs(15));
-    verifier_resultat(sortie, &journal_ffmpeg, None)
+    let ffmpeg_ok = attendre_fin(&mut ffmpeg, DELAI_FFMPEG);
+    verifier_resultat(ffmpeg_ok, sortie, &journal_ffmpeg, None)
 }
 
 // ───────────────────────── Bibliothèque de vidéos ─────────────────────────
@@ -878,22 +885,10 @@ pub fn chemin_gif(mp4: &Path) -> PathBuf {
 /// Convertit une vidéo en GIF (12 images/s, 960 px de large au plus),
 /// avec une palette calculée pour la vidéo : net et pas trop lourd.
 pub fn exporter_gif(mp4: &Path) -> Result<PathBuf, String> {
-    let gif = chemin_gif(mp4);
-    let filtre = "fps=12,scale='min(960,iw)':-1:flags=lanczos,split[a][b];\
-                  [a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4";
-    let resultat = crate::sortie::commande("ffmpeg")
-        .args(["-y", "-loglevel", "error", "-i"])
-        .arg(mp4)
-        .args(["-vf", filtre])
-        .arg(&gif)
-        .output()
-        .map_err(|e| format!("ffmpeg introuvable ({e})"))?;
-    if resultat.status.success() && gif.exists() {
-        Ok(gif)
-    } else {
-        Err(format!(
-            "Export GIF impossible : {}",
-            String::from_utf8_lossy(&resultat.stderr).trim()
-        ))
-    }
+    let o = crate::montage::OptionsExport {
+        format: crate::montage::Format::Gif,
+        qualite: crate::montage::Qualite::Haute, // palette complète (256 couleurs)
+        ..Default::default()
+    };
+    crate::montage::exporter_vers(mp4, 0.0, f64::INFINITY, &o, chemin_gif(mp4))
 }

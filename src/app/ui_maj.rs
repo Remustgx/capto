@@ -1,0 +1,149 @@
+//! Bannière de mise à jour, en haut de la grande fenêtre.
+
+use super::*;
+use crate::maj::{self, Derniere, Progres};
+
+pub(super) enum EtatMaj {
+    Rien,
+    Verification(Receiver<Result<Derniere, String>>),
+    Disponible(Derniere),
+    Installation {
+        rx: Receiver<Progres>,
+        texte: String,
+        part: Option<f32>,
+    },
+    /// Message affiché (réussite ou échec), jusqu'à ce qu'on le ferme.
+    Message(String),
+}
+
+impl EtatMaj {
+    /// Au démarrage : message du Capto qu'on vient de mettre à jour, sinon
+    /// vérification de la dernière version en arrière-plan.
+    pub(super) fn demarrer(ctx: &egui::Context) -> Self {
+        if let Some(m) = maj::message_reussite() {
+            return EtatMaj::Message(m);
+        }
+        let (tx, rx) = mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(maj::verifier());
+            ctx.request_repaint_of(egui::ViewportId::ROOT);
+        });
+        EtatMaj::Verification(rx)
+    }
+}
+
+impl App {
+    /// Reçoit le résultat de la vérification et la progression de l'installation.
+    pub(super) fn suivre_maj(&mut self, ctx: &egui::Context) {
+        match &mut self.maj {
+            EtatMaj::Verification(rx) => match rx.try_recv() {
+                // Pas de connexion, dépôt privé… : silence, on réessaiera au prochain démarrage.
+                Ok(Ok(d)) if maj::plus_recente(maj::VERSION, &d.version) => {
+                    self.statut = format!("Nouvelle version de Capto : {}", d.version);
+                    self.maj = EtatMaj::Disponible(d);
+                }
+                Ok(_) | Err(TryRecvError::Disconnected) => self.maj = EtatMaj::Rien,
+                Err(TryRecvError::Empty) => {}
+            },
+            EtatMaj::Installation { rx, texte, part } => {
+                let mut fin = None;
+                for p in rx.try_iter() {
+                    match p {
+                        Progres::Etape { texte: t, part: f } => {
+                            *texte = t;
+                            *part = f;
+                        }
+                        Progres::Fin(r) => fin = Some(r),
+                    }
+                }
+                ctx.request_repaint_after(Duration::from_millis(250));
+                match fin {
+                    Some(Ok(exe)) => match maj::relancer(&exe) {
+                        Ok(()) => {
+                            ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close)
+                        }
+                        Err(e) => self.maj = EtatMaj::Message(maj::aide(&e)),
+                    },
+                    Some(Err(e)) => self.maj = EtatMaj::Message(maj::aide(&e)),
+                    None => {}
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// La bannière (à appeler avant les autres panneaux du haut).
+    pub(super) fn dessiner_maj(&mut self, ctx: &egui::Context) {
+        if matches!(self.maj, EtatMaj::Rien | EtatMaj::Verification(_)) {
+            return;
+        }
+        let mut installer = false;
+        let mut fermer = false;
+        egui::TopBottomPanel::top("maj")
+            .frame(
+                egui::Frame::none()
+                    .fill(theme::PANNEAU)
+                    .inner_margin(egui::Margin::symmetric(16.0, 8.0)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| match &self.maj {
+                    EtatMaj::Disponible(d) => {
+                        ui.label(
+                            RichText::new(format!(
+                                "Nouvelle version de Capto : {} (tu as {})",
+                                d.version,
+                                maj::VERSION
+                            ))
+                            .color(theme::TEXTE),
+                        );
+                        if theme::bouton(ui, Icone::Enregistrer, Some("Installer"), Genre::Principal)
+                            .on_hover_text("Télécharge, installe et redémarre Capto")
+                            .clicked()
+                        {
+                            installer = true;
+                        }
+                        if theme::bouton(ui, Icone::Annuler, Some("Plus tard"), Genre::Normal).clicked() {
+                            fermer = true;
+                        }
+                    }
+                    EtatMaj::Installation { texte, part, .. } => {
+                        ui.label(RichText::new(texte).color(theme::TEXTE));
+                        if let Some(p) = part {
+                            ui.add(egui::ProgressBar::new(*p).desired_width(220.0));
+                        } else {
+                            ui.spinner();
+                        }
+                    }
+                    EtatMaj::Message(m) => {
+                        ui.add(egui::Label::new(RichText::new(m).color(theme::TEXTE)).wrap());
+                        if theme::bouton(ui, Icone::Annuler, None, Genre::Normal)
+                            .on_hover_text("Fermer")
+                            .clicked()
+                        {
+                            fermer = true;
+                        }
+                    }
+                    EtatMaj::Rien | EtatMaj::Verification(_) => {}
+                });
+            });
+        if fermer {
+            self.maj = EtatMaj::Rien;
+        }
+        if installer {
+            if let EtatMaj::Disponible(d) = &self.maj {
+                let d = d.clone();
+                let (tx, rx) = mpsc::channel();
+                std::thread::spawn(move || {
+                    let r = maj::installer(&d, &tx);
+                    let _ = tx.send(Progres::Fin(r));
+                });
+                self.maj = EtatMaj::Installation {
+                    rx,
+                    texte: "Préparation…".to_string(),
+                    part: None,
+                };
+            }
+        }
+    }
+}
