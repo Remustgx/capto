@@ -53,6 +53,8 @@ struct Capture {
     vignette: Option<egui::TextureHandle>,
     /// Image sans annotations + annotations (pour les garder modifiables).
     projet: Option<(RgbaImage, Calques)>,
+    /// Lecture impossible (fichier abîmé, effacé…) : on n'insiste plus.
+    illisible: bool,
 }
 
 struct Video {
@@ -137,6 +139,11 @@ pub struct App {
     filigrane: Filigrane,
     accent: theme::Accent,
     demarrage: bool,
+    /// Widget affiché (réglage « Afficher le widget »).
+    widget_visible: bool,
+    /// Diagnostic : redessins comptés pendant la seconde en cours, et la
+    /// valeur de la seconde précédente.
+    compteur_images: (Instant, u32, u32),
     message_systeme: Option<String>,
     webcam: reglages::Webcam,
     /// Bulle webcam affichée (pendant un enregistrement, ou en aperçu).
@@ -208,6 +215,7 @@ impl App {
         let polices = Polices::charger();
         polices.installer(&cc.egui_ctx);
         raccourci::actualiser_en_arriere_plan();
+        raccourci::activer_au_demarrage(&r.raccourcis);
         effets::mettre_a_jour_en_arriere_plan();
         crate::securite::resserrer_existants();
         // GNOME 50 ignore le « toujours au premier plan » envoyé à la création
@@ -234,6 +242,7 @@ impl App {
                 apercu: None,
                 vignette: None,
                 projet: None,
+                illisible: false,
             })
             .collect();
         let courante = historique.len().checked_sub(1);
@@ -274,6 +283,8 @@ impl App {
             accent: r.accent,
             // Le fichier d'autostart fait foi (on a pu l'effacer à la main).
             demarrage: bureau::demarrage_actif(),
+            widget_visible: r.widget,
+            compteur_images: (Instant::now(), 0, 0),
             message_systeme: None,
             webcam: r.webcam.clone(),
             bulle: None,
@@ -441,6 +452,7 @@ impl App {
             effets_video: self.options_effets,
             accent: self.accent,
             demarrage: self.demarrage,
+            widget: self.widget_visible,
             webcam: self.webcam.clone(),
             raccourcis: self.raccourcis.clone(),
         }
@@ -524,7 +536,11 @@ impl App {
                 self.etape = Etape::Repos;
                 self.statut = e;
             }
-            Ok(image) if matches!(mode, ModeCapture::Zone | ModeCapture::Video) => {
+            // (Windows : « Fenêtre » = capture de l'écran puis tracé de la zone.)
+            Ok(image)
+                if matches!(mode, ModeCapture::Zone | ModeCapture::Video)
+                    || (cfg!(windows) && mode == ModeCapture::Fenetre) =>
+            {
                 let pour_video = mode == ModeCapture::Video;
                 self.etape = Etape::Selection(Selection::new(ctx, image, pour_video));
             }
@@ -861,6 +877,7 @@ impl App {
             apercu: None,
             vignette: Some(vignette),
             projet: None,
+            illisible: false,
         });
         if let Some((base, calques)) = projet_auto {
             if let Some(c) = self.historique.last_mut() {
@@ -880,8 +897,15 @@ impl App {
     /// L'image complète d'une entrée (lue sur le disque si besoin).
     fn image(&mut self, index: usize) -> Option<&RgbaImage> {
         let c = self.historique.get_mut(index)?;
+        if c.illisible {
+            return None;
+        }
         if c.image.is_none() {
-            if let Some(chemin) = &c.chemin {
+            let Some(chemin) = &c.chemin else {
+                c.illisible = true;
+                return None;
+            };
+            {
                 match image::open(chemin) {
                     Ok(img) => {
                         let img = img.to_rgba8();
@@ -889,6 +913,9 @@ impl App {
                         c.image = Some(img);
                     }
                     Err(e) => {
+                        // Une seule tentative : sinon on relirait le fichier
+                        // à chaque image affichée (Capto tournait en boucle).
+                        c.illisible = true;
                         self.statut = format!("Impossible de lire l'image : {e}");
                         return None;
                     }
@@ -1214,7 +1241,10 @@ impl App {
 
     /// Transparent + traversable pendant la capture.
     fn appliquer_fantome(&mut self, ctx: &egui::Context) {
-        let fantome = !matches!(self.etape, Etape::Repos);
+        // Invisible et traversable : pendant une capture, ou si l'utilisateur a
+        // caché le widget (sauf pendant un enregistrement : il faut le bouton Arrêter).
+        let cache = !self.widget_visible && self.enregistrement.is_none();
+        let fantome = !matches!(self.etape, Etape::Repos) || cache;
         if fantome == self.fantome_applique {
             return;
         }
@@ -1838,7 +1868,11 @@ impl App {
                             }
                         }
                         None => {
-                            ui.centered_and_justified(|ui| ui.spinner());
+                            // (Pas de roue qui tourne : elle redessinait sans fin
+                            // quand une vidéo n'a pas d'aperçu.)
+                            ui.centered_and_justified(|ui| {
+                                ui.label(theme::discret("Aperçu indisponible"))
+                            });
                         }
                     }
                 }
@@ -1922,7 +1956,14 @@ impl App {
                             .rounding(8.0)
                             .paint_at(ui, r);
                     } else {
-                        ui.centered_and_justified(|ui| ui.spinner());
+                        // Pas de roue qui tourne : elle redessine la fenêtre
+                        // sans arrêt. L'aperçu s'affichera dès qu'il est prêt.
+                        let texte = if c.illisible {
+                            "Image illisible (fichier abîmé ou déplacé)"
+                        } else {
+                            "Chargement de l'aperçu…"
+                        };
+                        ui.centered_and_justified(|ui| ui.label(theme::discret(texte)));
                     }
                 }
                 (Onglet::Images, None, _) => {
@@ -2309,6 +2350,20 @@ impl App {
                         }
                         }
                         OngletReglages::Apparence => {
+                            ui.label(RichText::new("Widget").strong());
+                            ui.checkbox(
+                                &mut self.widget_visible,
+                                "Afficher le widget en haut de l'écran",
+                            );
+                            if !self.widget_visible {
+                                ui.label(theme::discret(
+                                    "Caché : Capto reste actif. Utilise Impr. écran, tes \
+                                     raccourcis ou le menu des applications pour l'ouvrir. \
+                                     Pendant une vidéo, la barre Arrêter s'affiche quand même.",
+                                ));
+                            }
+                            ui.add_space(6.0);
+                            ui.separator();
                             ui.label(RichText::new("Couleur d'accent").strong());
                             ui.add_space(4.0);
                             ui.horizontal_wrapped(|ui| {
@@ -2337,6 +2392,32 @@ impl App {
                             )));
                         }
                         OngletReglages::Systeme => {
+                            ui.label(RichText::new("Widget").strong());
+                            ui.checkbox(
+                                &mut self.widget_visible,
+                                "Afficher le widget en haut de l'écran",
+                            );
+                            ui.add_space(4.0);
+                            ui.label(RichText::new("Diagnostic").strong());
+                            let ips = self.compteur_images.2;
+                            let (texte, couleur) = if ips > 20 {
+                                (
+                                    format!("Redessins : {ips} par seconde — Capto tourne en boucle"),
+                                    Color32::from_rgb(230, 80, 70),
+                                )
+                            } else {
+                                (
+                                    format!("Redessins : {ips} par seconde — normal"),
+                                    theme::VERT,
+                                )
+                            };
+                            ui.label(RichText::new(texte).color(couleur));
+                            ui.label(theme::discret(
+                                "Au repos (souris immobile), ce nombre doit rester bas. \
+                                 Il ne se met à jour que si Capto se redessine.",
+                            ));
+                            ui.add_space(6.0);
+                            ui.separator();
                             ui.label(RichText::new("Démarrage").strong());
                             let mut demarrage = self.demarrage;
                             if ui
@@ -2594,6 +2675,12 @@ impl eframe::App for App {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Diagnostic (Réglages → Système) : combien de redessins par seconde.
+        let (debut, n, _) = &mut self.compteur_images;
+        *n += 1;
+        if debut.elapsed() >= Duration::from_secs(1) {
+            self.compteur_images = (Instant::now(), 0, *n);
+        }
         theme::appliquer(ctx);
         self.lire_commandes(ctx);
         self.recevoir_vignettes(ctx);

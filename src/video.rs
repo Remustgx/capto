@@ -191,7 +191,7 @@ fn fin_du_journal(chemin: &Path) -> String {
 /// Vérifie que ffmpeg (et GStreamer sous Linux) sont installés.
 pub fn verifier_outils() -> Result<(), String> {
     let present = |programme: &str, arg: &str| {
-        Command::new(programme)
+        crate::sortie::commande(programme)
             .arg(arg)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -458,7 +458,7 @@ fn encoder(
                 .arg(&tube)
                 .status()
                 .is_ok_and(|s| s.success());
-        let son = Command::new("ffmpeg")
+        let son = crate::sortie::commande("ffmpeg")
             .args([
                 "-loglevel",
                 "error",
@@ -540,7 +540,7 @@ fn encoder(
         index_filigrane,
         sortie,
     ));
-    let mut ffmpeg = match Command::new("ffmpeg")
+    let mut ffmpeg = match crate::sortie::commande("ffmpeg")
         .args(&args)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -778,7 +778,7 @@ fn enregistrer(
     args.extend(entree_filigrane(&r));
     args.extend(args_encodage(None, &r, false, index_filigrane, sortie));
 
-    let mut ffmpeg = Command::new("ffmpeg")
+    let mut ffmpeg = crate::sortie::commande("ffmpeg")
         .args(&args)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -836,7 +836,7 @@ pub fn vignette(mp4: &Path) -> Option<RgbaImage> {
     let _ = std::fs::create_dir_all(&dossier);
     let png = dossier.join(format!("{}.png", mp4.file_stem()?.to_string_lossy()));
     if !png.exists() {
-        Command::new("ffmpeg")
+        crate::sortie::commande("ffmpeg")
             .args(["-y", "-loglevel", "error", "-ss", "0.3", "-i"])
             .arg(mp4)
             .args(["-frames:v", "1", "-vf", "scale=360:-2"])
@@ -878,7 +878,7 @@ pub fn exporter_gif(mp4: &Path) -> Result<PathBuf, String> {
     let gif = chemin_gif(mp4);
     let filtre = "fps=12,scale='min(960,iw)':-1:flags=lanczos,split[a][b];\
                   [a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4";
-    let resultat = Command::new("ffmpeg")
+    let resultat = crate::sortie::commande("ffmpeg")
         .args(["-y", "-loglevel", "error", "-i"])
         .arg(mp4)
         .args(["-vf", filtre])

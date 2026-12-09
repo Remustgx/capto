@@ -106,12 +106,51 @@ pub fn definir_demarrage(actif: bool) -> Result<(), String> {
     std::fs::write(&f, contenu).map_err(|e| e.to_string())
 }
 
-#[cfg(not(target_os = "linux"))]
+// Windows : clé « Run » de l'utilisateur (aucun droit administrateur requis).
+#[cfg(windows)]
+const CLE_RUN: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+
+#[cfg(windows)]
+pub fn demarrage_actif() -> bool {
+    crate::sortie::commande("reg")
+        .args(["query", CLE_RUN, "/v", "Capto"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+#[cfg(windows)]
+pub fn definir_demarrage(actif: bool) -> Result<(), String> {
+    let mut c = crate::sortie::commande("reg");
+    if actif {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        c.args(["add", CLE_RUN, "/v", "Capto", "/t", "REG_SZ", "/f", "/d"])
+            .arg(format!("\"{}\"", exe.display()));
+    } else {
+        if !demarrage_actif() {
+            return Ok(());
+        }
+        c.args(["delete", CLE_RUN, "/v", "Capto", "/f"]);
+    }
+    let ok = c
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if ok {
+        Ok(())
+    } else {
+        Err("Impossible de modifier le démarrage de Windows.".to_string())
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 pub fn demarrage_actif() -> bool {
     false
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 pub fn definir_demarrage(_actif: bool) -> Result<(), String> {
-    Err("Disponible seulement sous Ubuntu pour l'instant.".to_string())
+    Err("Système non pris en charge.".to_string())
 }

@@ -66,6 +66,30 @@ fn declencheur() -> Vec<i16> {
 
 /// Joue un fichier avec le premier lecteur qui marche ; renvoie son nom.
 fn jouer(fichier: &Path) -> Result<&'static str, String> {
+    // Windows : le lecteur intégré (via PowerShell), sans rien installer.
+    #[cfg(windows)]
+    {
+        let chemin = fichier.display().to_string().replace('\'', "''");
+        let ok = crate::sortie::commande("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+            ])
+            .arg(format!(
+                "(New-Object Media.SoundPlayer '{chemin}').PlaySync()"
+            ))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if ok {
+            return Ok("le lecteur de Windows");
+        }
+    }
     let lecteurs: [(&'static str, &[&str]); 4] = [
         ("pw-play", &[]),
         ("paplay", &[]),
@@ -73,7 +97,7 @@ fn jouer(fichier: &Path) -> Result<&'static str, String> {
         ("ffplay", &["-nodisp", "-autoexit", "-loglevel", "quiet"]),
     ];
     for (programme, options) in lecteurs {
-        let ok = Command::new(programme)
+        let ok = crate::sortie::commande(programme)
             .args(options)
             .arg(fichier)
             .stdin(Stdio::null())
@@ -118,9 +142,12 @@ pub fn tester_declencheur() -> Result<String, String> {
 /// Test du micro (bloquant, ~6 s) : enregistre 3 secondes, mesure le
 /// niveau, puis fait réécouter.
 pub fn tester_micro() -> Result<String, String> {
+    if cfg!(windows) {
+        return Err("Le test du micro arrive bientôt sous Windows.".to_string());
+    }
     let f = dossier()?.join("test-micro.wav");
     let _ = std::fs::remove_file(&f);
-    let sortie = Command::new("ffmpeg")
+    let sortie = crate::sortie::commande("ffmpeg")
         .args([
             "-y",
             "-loglevel",

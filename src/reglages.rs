@@ -214,6 +214,8 @@ pub struct Reglages {
     // Apparence / système
     pub accent: Accent,
     pub demarrage: bool,
+    /// Widget affiché en haut de l'écran (sinon : raccourcis et menu seulement).
+    pub widget: bool,
     pub webcam: Webcam,
     pub raccourcis: Raccourcis,
 }
@@ -237,6 +239,7 @@ impl Default for Reglages {
             effets_video: OptionsEffets::default(),
             accent: Accent::Orange,
             demarrage: false,
+            widget: true,
             webcam: Webcam::default(),
             raccourcis: Raccourcis::default(),
         }

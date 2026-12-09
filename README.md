@@ -13,6 +13,22 @@ sudo apt install ./capto_*.deb          # installe (dépendances comprises)
 Capto apparaît alors dans le menu des applications. Pour le retirer :
 `sudo apt remove capto`.
 
+## Version Windows (construite depuis Ubuntu)
+
+```bash
+./construire-windows.sh        # → Capto-<version>-installeur.exe
+```
+
+Le script installe au besoin les outils (mingw-w64, nsis), compile Capto pour
+Windows, télécharge ffmpeg pour Windows (une fois) et crée l'installeur.
+Sur le PC Windows : double-clic sur l'installeur (aucun droit administrateur).
+
+Disponible sous Windows : widget, captures, éditeur, vidéo MP4/GIF, découpe,
+raccourcis clavier globaux, démarrage avec Windows, son du déclencheur.
+Pas encore : micro, pause, webcam, effets à l'écran (clics, clavier…).
+Impr. écran : désactiver d'abord dans Windows « Paramètres → Accessibilité →
+Clavier → Utiliser Impr. écran pour ouvrir la capture d'écran ».
+
 ## Lancer (développement)
 
 ```bash

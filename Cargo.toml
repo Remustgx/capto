@@ -1,6 +1,6 @@
 [package]
 name = "capto"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2021"
 description = "Capto : capture d'écran façon Screenpresso, en Rust + egui"
 
@@ -25,7 +25,8 @@ evdev = "0.12"
 
 # Windows : capture directe de l'écran
 [target.'cfg(target_os = "windows")'.dependencies]
-xcap = "0.0"
+xcap = "0.7"
+global-hotkey = "0.6"
 
 [profile.release]
 strip = true

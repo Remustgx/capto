@@ -169,10 +169,142 @@ pub fn actualiser_en_arriere_plan() {
     });
 }
 
-#[cfg(not(target_os = "linux"))]
-pub fn installer(_r: &Raccourcis) -> Result<String, String> {
-    Err("Raccourcis clavier : pas encore disponibles sous Windows".to_string())
+// ───────────────────────── Windows ─────────────────────────
+//
+// Pas de GNOME : Capto enregistre lui-même des raccourcis globaux. Un appui
+// envoie la commande à Capto par le même canal privé qu'un second lancement.
+
+#[cfg(windows)]
+mod win {
+    use super::Raccourcis;
+    use global_hotkey::hotkey::HotKey;
+    use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    thread_local! {
+        // Le gestionnaire vit sur le fil de l'interface (exigence de Windows).
+        static GESTIONNAIRE: RefCell<Option<(GlobalHotKeyManager, Vec<HotKey>)>> =
+            const { RefCell::new(None) };
+    }
+    static COMMANDES: Mutex<Option<HashMap<u32, &'static str>>> = Mutex::new(None);
+
+    /// « <Ctrl><Shift>r » (format GNOME, gardé pour les réglages) → « control+shift+KeyR ».
+    fn vers_global_hotkey(r: &str) -> String {
+        let mut parties = Vec::new();
+        let mut reste = r.trim();
+        while let Some(debut) = reste.strip_prefix('<') {
+            let Some(fin) = debut.find('>') else { break };
+            parties.push(match debut[..fin].to_ascii_lowercase().as_str() {
+                "ctrl" | "control" | "primary" => "control".to_string(),
+                "shift" => "shift".to_string(),
+                "alt" => "alt".to_string(),
+                "super" => "super".to_string(),
+                autre => autre.to_string(),
+            });
+            reste = &debut[fin + 1..];
+        }
+        parties.push(match reste {
+            "Print" => "PrintScreen".to_string(),
+            t if t.len() == 1 && t.chars().all(|c| c.is_ascii_alphabetic()) => {
+                format!("Key{}", t.to_ascii_uppercase())
+            }
+            t if t.len() == 1 && t.chars().all(|c| c.is_ascii_digit()) => format!("Digit{t}"),
+            t => t.to_string(),
+        });
+        parties.join("+")
+    }
+
+    pub fn installer(r: &Raccourcis) -> Result<String, String> {
+        // À chaque appui : on transmet la commande à Capto lui-même.
+        GlobalHotKeyEvent::set_event_handler(Some(|e: GlobalHotKeyEvent| {
+            if e.state != HotKeyState::Pressed {
+                return;
+            }
+            let commande = COMMANDES
+                .lock()
+                .ok()
+                .and_then(|c| c.as_ref().and_then(|c| c.get(&e.id).copied()));
+            if let Some(c) = commande {
+                std::thread::spawn(move || crate::ipc::envoyer(c));
+            }
+        }));
+
+        GESTIONNAIRE.with(|g| {
+            let mut g = g.borrow_mut();
+            if g.is_none() {
+                let m = GlobalHotKeyManager::new().map_err(|e| format!("Raccourcis : {e}"))?;
+                *g = Some((m, Vec::new()));
+            }
+            let (gestionnaire, anciens) = g.as_mut().expect("gestionnaire");
+            let _ = gestionnaire.unregister_all(anciens);
+            anciens.clear();
+
+            let mut table = HashMap::new();
+            let mut actifs = Vec::new();
+            let mut erreurs = Vec::new();
+            for (touche, commande) in [
+                (&r.zone, "zone"),
+                (&r.ecran, "ecran"),
+                (&r.fenetre, "fenetre"),
+                (&r.video, "video"),
+            ] {
+                if touche.trim().is_empty() {
+                    continue;
+                }
+                let nom = crate::reglages::nom_raccourci(touche);
+                match vers_global_hotkey(touche).parse::<HotKey>() {
+                    Ok(h) => match gestionnaire.register(h) {
+                        Ok(()) => {
+                            table.insert(h.id(), commande);
+                            anciens.push(h);
+                            actifs.push(nom);
+                        }
+                        Err(_) => erreurs.push(format!("{nom} (déjà pris)")),
+                    },
+                    Err(_) => erreurs.push(format!("{nom} (inconnu)")),
+                }
+            }
+            if let Ok(mut c) = COMMANDES.lock() {
+                *c = Some(table);
+            }
+            let mut message = if actifs.is_empty() {
+                "Aucun raccourci actif.".to_string()
+            } else {
+                format!("Raccourcis actifs : {}", actifs.join(", "))
+            };
+            if !erreurs.is_empty() {
+                message.push_str(&format!(
+                    ". Refusés : {}. Pour Impr. écran, désactive dans Windows : Paramètres → \
+                     Accessibilité → Clavier → « Utiliser Impr. écran pour la capture ».",
+                    erreurs.join(", ")
+                ));
+            }
+            Ok(message)
+        })
+    }
 }
+
+#[cfg(windows)]
+pub fn installer(r: &Raccourcis) -> Result<String, String> {
+    win::installer(r)
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+pub fn installer(_r: &Raccourcis) -> Result<String, String> {
+    Err("Raccourcis clavier : système non pris en charge".to_string())
+}
+
+/// Au démarrage. Linux : GNOME garde les raccourcis, rien à faire.
+/// Windows : Capto les enregistre lui-même (à refaire à chaque lancement).
+#[cfg(windows)]
+pub fn activer_au_demarrage(r: &Raccourcis) {
+    let _ = win::installer(r);
+}
+
+#[cfg(not(windows))]
+pub fn activer_au_demarrage(_r: &Raccourcis) {}
 
 #[cfg(not(target_os = "linux"))]
 pub fn actualiser_en_arriere_plan() {}

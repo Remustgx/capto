@@ -57,7 +57,7 @@ impl Bulle {
         if miroir {
             filtre.push_str(",hflip");
         }
-        let mut ffmpeg = Command::new("ffmpeg")
+        let mut ffmpeg = crate::sortie::commande("ffmpeg")
             .args([
                 "-loglevel",
                 "error",

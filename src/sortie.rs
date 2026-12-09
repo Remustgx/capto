@@ -5,6 +5,33 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
 
+/// Prépare le lancement d'un outil externe (ffmpeg, ffplay…).
+///
+/// Sous Windows :
+///   - on prend d'abord `ffmpeg.exe` & co. livrés à côté de `capto.exe` ;
+///   - aucune fenêtre de console noire ne s'ouvre (CREATE_NO_WINDOW).
+pub fn commande(programme: &str) -> std::process::Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let livre = std::env::current_exe()
+            .ok()
+            .and_then(|e| e.parent().map(|d| d.join(format!("{programme}.exe"))))
+            .filter(|c| c.is_file());
+        let mut c = match livre {
+            Some(chemin) => std::process::Command::new(chemin),
+            None => std::process::Command::new(programme),
+        };
+        c.creation_flags(CREATE_NO_WINDOW);
+        c
+    }
+    #[cfg(not(windows))]
+    {
+        std::process::Command::new(programme)
+    }
+}
+
 /// ~/Images/Captures (ou ~/Pictures/Captures selon la langue du système).
 pub fn dossier_captures() -> PathBuf {
     dirs::picture_dir()
@@ -119,7 +146,7 @@ pub fn ouvrir(chemin: &Path) {
     #[cfg(not(target_os = "windows"))]
     let programme = "xdg-open";
 
-    let _ = std::process::Command::new(programme)
+    let _ = crate::sortie::commande(programme)
         .arg(chemin)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -134,7 +161,7 @@ pub fn lire_video(chemin: &Path) {
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_default();
-    let lance = std::process::Command::new("ffplay")
+    let lance = crate::sortie::commande("ffplay")
         .args(["-autoexit", "-loglevel", "quiet", "-window_title", &titre])
         .arg(chemin)
         .stdin(std::process::Stdio::null())

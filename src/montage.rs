@@ -21,7 +21,7 @@ const DUREE_MIN: f64 = 0.3;
 
 /// Durée d'une vidéo, en secondes (ffprobe).
 pub fn duree(mp4: &Path) -> Option<f64> {
-    let sortie = Command::new("ffprobe")
+    let sortie = crate::sortie::commande("ffprobe")
         .args([
             "-v",
             "error",
@@ -38,7 +38,7 @@ pub fn duree(mp4: &Path) -> Option<f64> {
 
 /// L'image de la vidéo à l'instant `t` (secondes).
 pub fn image_a(mp4: &Path, t: f64, largeur: u32) -> Option<RgbaImage> {
-    let sortie = Command::new("ffmpeg")
+    let sortie = crate::sortie::commande("ffmpeg")
         .args(["-v", "error", "-ss", &format!("{t:.3}"), "-i"])
         .arg(mp4)
         .args([
@@ -284,7 +284,7 @@ pub fn exporter(
     }
     args.push(sortie.display().to_string());
 
-    let resultat = Command::new("ffmpeg")
+    let resultat = crate::sortie::commande("ffmpeg")
         .args(&args)
         .stdin(Stdio::null())
         .output()
@@ -439,7 +439,7 @@ impl Montage {
     }
 
     fn apercu_selection(&self) {
-        let lancement = Command::new("ffplay")
+        let lancement = crate::sortie::commande("ffplay")
             .args([
                 "-autoexit",
                 "-loglevel",
