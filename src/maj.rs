@@ -98,6 +98,11 @@ fn lire_reponse(json: &str) -> Option<Derniere> {
     })
 }
 
+/// Formulaire de bug sur GitHub, avec la version déjà remplie.
+pub fn page_bug() -> String {
+    format!("https://github.com/{DEPOT}/issues/new?template=bug_report.yml&version={VERSION}")
+}
+
 pub fn page_releases() -> String {
     format!("https://github.com/{DEPOT}/releases/latest")
 }

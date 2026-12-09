@@ -1684,6 +1684,13 @@ impl App {
                                 self.etat_effets = Some(effets::etat());
                             }
                         }
+                        if theme::bouton(ui, Icone::Bulle, Some("Signaler un bug"), Genre::Normal)
+                            .on_hover_text("Ouvre le formulaire de bug sur GitHub (version déjà remplie)")
+                            .clicked()
+                        {
+                            sortie::ouvrir(std::path::Path::new(&crate::maj::page_bug()));
+                        }
+                        ui.label(theme::discret(format!("v{}", crate::maj::VERSION)));
                     });
                 });
             });
