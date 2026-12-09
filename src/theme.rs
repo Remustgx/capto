@@ -111,8 +111,8 @@ pub fn appliquer(ctx: &egui::Context) {
     v.code_bg_color = CARTE;
     v.hyperlink_color = accent();
     v.selection.bg_fill = accent();
-    v.selection.stroke = Stroke::new(1.0, Color32::WHITE);
-    v.window_stroke = Stroke::new(1.0, BORDURE);
+    v.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
+    v.window_stroke = Stroke::new(1.0_f32, BORDURE);
     v.window_rounding = egui::Rounding::same(12.0);
     v.menu_rounding = egui::Rounding::same(10.0);
 
@@ -125,20 +125,20 @@ pub fn appliquer(ctx: &egui::Context) {
     ] {
         w.rounding = egui::Rounding::same(8.0);
     }
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDURE);
-    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXTE);
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, BORDURE);
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, TEXTE);
     v.widgets.inactive.bg_fill = CARTE;
     v.widgets.inactive.weak_bg_fill = CARTE;
     v.widgets.inactive.bg_stroke = Stroke::NONE;
-    v.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXTE);
+    v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXTE);
     v.widgets.hovered.bg_fill = SURVOL;
     v.widgets.hovered.weak_bg_fill = SURVOL;
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0, accent().gamma_multiply(0.7));
-    v.widgets.hovered.fg_stroke = Stroke::new(1.5, Color32::WHITE);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, accent().gamma_multiply(0.7));
+    v.widgets.hovered.fg_stroke = Stroke::new(1.5_f32, Color32::WHITE);
     v.widgets.active.bg_fill = accent();
     v.widgets.active.weak_bg_fill = accent();
     v.widgets.active.bg_stroke = Stroke::NONE;
-    v.widgets.active.fg_stroke = Stroke::new(1.5, Color32::WHITE);
+    v.widgets.active.fg_stroke = Stroke::new(1.5_f32, Color32::WHITE);
     v.widgets.open.weak_bg_fill = SURVOL;
     style.visuals = v;
 
@@ -217,7 +217,7 @@ pub fn bouton(ui: &mut Ui, icone: Icone, texte: Option<&str>, genre: Genre) -> R
         let p = ui.painter();
         p.rect_filled(rect, 8.0, fond);
         if genre == Genre::Actif {
-            p.rect_stroke(rect, 8.0, Stroke::new(1.0, accent().gamma_multiply(0.8)));
+            p.rect_stroke(rect, 8.0, Stroke::new(1.0_f32, accent().gamma_multiply(0.8)));
         }
         let zone = Rect::from_center_size(
             pos2(rect.min.x + 10.0 + ICONE / 2.0, rect.center().y),
@@ -240,11 +240,11 @@ pub fn pastille(ui: &mut Ui, couleur: Color32, choisie: bool) -> Response {
         let p = ui.painter();
         let rayon = if rep.hovered() { 9.5 } else { 8.5 };
         if choisie {
-            p.circle_stroke(rect.center(), 10.5, Stroke::new(2.0, Color32::WHITE));
+            p.circle_stroke(rect.center(), 10.5, Stroke::new(2.0_f32, Color32::WHITE));
         }
         p.circle_filled(rect.center(), rayon, couleur);
         if couleur == Color32::BLACK {
-            p.circle_stroke(rect.center(), rayon, Stroke::new(1.0, BORDURE));
+            p.circle_stroke(rect.center(), rayon, Stroke::new(1.0_f32, BORDURE));
         }
     }
     rep.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -267,7 +267,7 @@ pub fn separateur(ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(vec2(9.0, 26.0), Sense::hover());
     ui.painter().line_segment(
         [rect.center_top(), rect.center_bottom()],
-        Stroke::new(1.0, BORDURE),
+        Stroke::new(1.0_f32, BORDURE),
     );
 }
 

@@ -44,7 +44,6 @@ pub enum Icone {
     Dossier,
     Corbeille,
     Reglages,
-    Widget,
     Editer,
     Agrandir,
 }
@@ -410,14 +409,6 @@ pub fn dessiner(p: &Painter, r: Rect, icone: Icone, c: Color32) {
                 let d = vec2(angle.cos(), angle.sin());
                 p.line_segment([centre + d * 5.0 * s, centre + d * 7.8 * s], dent);
             }
-        }
-        Icone::Widget => {
-            p.rect_stroke(
-                Rect::from_min_max(pt(2.0, 2.0), pt(16.0, 16.0)),
-                2.0 * s,
-                trait_,
-            );
-            p.rect_filled(Rect::from_min_max(pt(5.0, 2.0), pt(13.0, 5.5)), 1.0 * s, c);
         }
         Icone::Editer => {
             ferme(vec![

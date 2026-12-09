@@ -3,7 +3,7 @@
 //!
 //! Glisser = choisir la zone · Entrée = tout l'écran · Échap / clic droit = annuler
 
-use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke};
+use eframe::egui::{self, pos2, vec2, Color32, FontId, Pos2, Rect, Sense, Stroke};
 use image::RgbaImage;
 
 pub enum Issue {
@@ -111,7 +111,7 @@ impl Selection {
                         for b in bandes {
                             peintre.rect_filled(b, 0.0, voile);
                         }
-                        peintre.rect_stroke(r, 0.0, Stroke::new(1.5, accent));
+                        peintre.rect_stroke(r, 0.0, Stroke::new(1.5_f32, accent));
 
                         let (a, b) = (vers_px(r.min), vers_px(r.max));
                         let dims = format!("{} × {}", (b.x - a.x).round(), (b.y - a.y).round());
@@ -154,7 +154,7 @@ impl Selection {
 
                 // Réticule et loupe sous le curseur.
                 if let Some(p) = ctx.input(|i| i.pointer.hover_pos()) {
-                    let fin = Stroke::new(1.0, Color32::from_white_alpha(110));
+                    let fin = Stroke::new(1.0_f32, Color32::from_white_alpha(110));
                     peintre.line_segment([pos2(ecran.min.x, p.y), pos2(ecran.max.x, p.y)], fin);
                     peintre.line_segment([pos2(p.x, ecran.min.y), pos2(p.x, ecran.max.y)], fin);
                     loupe(peintre, &self.texture, ecran, p, vers_px(p), w, h);
@@ -205,8 +205,8 @@ fn loupe(
     // Le pixel visé, encadré au centre.
     let cote = TAILLE / (2.0 * DEMI + 1.0);
     let centre = Rect::from_center_size(cadre.center(), vec2(cote, cote));
-    peintre.rect_stroke(centre, 0.0, Stroke::new(1.0, crate::theme::accent()));
-    peintre.rect_stroke(cadre, 0.0, Stroke::new(2.0, Color32::WHITE));
+    peintre.rect_stroke(centre, 0.0, Stroke::new(1.0_f32, crate::theme::accent()));
+    peintre.rect_stroke(cadre, 0.0, Stroke::new(2.0_f32, Color32::WHITE));
 
     etiquette(
         peintre,

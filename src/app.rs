@@ -418,7 +418,7 @@ impl App {
                         let rayon = 110.0 * echelle;
                         let a = |c: Color32, f: f32| c.gamma_multiply(opacite * f);
                         p.circle_filled(centre, rayon, a(Color32::from_rgb(22, 24, 29), 0.82));
-                        p.circle_stroke(centre, rayon, Stroke::new(6.0, a(accent, 1.0)));
+                        p.circle_stroke(centre, rayon, Stroke::new(6.0_f32, a(accent, 1.0)));
                         p.text(
                             centre,
                             Align2::CENTER_CENTER,
@@ -1399,7 +1399,7 @@ impl App {
 
         let cadre = egui::Frame::none()
             .fill(theme::PANNEAU)
-            .stroke(Stroke::new(1.0, theme::BORDURE))
+            .stroke(Stroke::new(1.0_f32, theme::BORDURE))
             .rounding(arrondi_bas(14.0))
             .inner_margin(egui::Margin::symmetric(8.0, 8.0));
 
@@ -1507,7 +1507,7 @@ impl App {
 
         let cadre = egui::Frame::none()
             .fill(theme::PANNEAU)
-            .stroke(Stroke::new(1.0, Color32::from_rgb(200, 50, 50)))
+            .stroke(Stroke::new(1.0_f32, Color32::from_rgb(200, 50, 50)))
             .rounding(egui::Rounding {
                 nw: 0.0,
                 ne: 0.0,
@@ -2246,7 +2246,7 @@ impl App {
                                     ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
                                 let p = ui.painter();
                                 if o.couleur == a {
-                                    p.circle_stroke(rect.center(), 10.0, Stroke::new(1.5, theme::TEXTE));
+                                    p.circle_stroke(rect.center(), 10.0, Stroke::new(1.5_f32, theme::TEXTE));
                                 }
                                 p.circle_filled(rect.center(), 7.0, a.couleur());
                                 if rep.on_hover_text(a.nom()).clicked() {
@@ -2375,7 +2375,7 @@ impl App {
                                         p.circle_stroke(
                                             rect.center(),
                                             15.5,
-                                            Stroke::new(2.0, theme::TEXTE),
+                                            Stroke::new(2.0_f32, theme::TEXTE),
                                         );
                                     }
                                     let rayon = if rep.hovered() { 12.5 } else { 11.5 };
@@ -2750,7 +2750,7 @@ fn carte(ui: &mut egui::Ui, c: &Capture, choisie: bool) -> egui::Response {
         };
         p.rect_filled(rect, 10.0, fond);
         if choisie {
-            p.rect_stroke(rect, 10.0, Stroke::new(1.5, theme::accent()));
+            p.rect_stroke(rect, 10.0, Stroke::new(1.5_f32, theme::accent()));
         }
 
         let zone = Rect::from_min_size(
@@ -2838,7 +2838,7 @@ fn carte_video(ui: &mut egui::Ui, v: &Video, choisie: bool) -> egui::Response {
         };
         p.rect_filled(rect, 10.0, fond);
         if choisie {
-            p.rect_stroke(rect, 10.0, Stroke::new(1.5, theme::accent()));
+            p.rect_stroke(rect, 10.0, Stroke::new(1.5_f32, theme::accent()));
         }
         let zone = Rect::from_min_size(
             rect.min + vec2(6.0, 6.0),

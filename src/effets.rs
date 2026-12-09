@@ -38,6 +38,7 @@ impl TailleEffets {
         }
     }
 
+    #[cfg(target_os = "linux")]
     pub fn echelle(self) -> f64 {
         match self {
             TailleEffets::Petite => 0.75,
@@ -47,8 +48,11 @@ impl TailleEffets {
     }
 }
 
+#[cfg(target_os = "linux")]
 pub const UUID: &str = "capto-effets@capto.local";
+#[cfg(target_os = "linux")]
 const EXTENSION_JS: &str = include_str!("effets/extension.js");
+#[cfg(target_os = "linux")]
 const METADATA: &str = r#"{
   "uuid": "capto-effets@capto.local",
   "name": "Capto – effets d'enregistrement",
@@ -107,6 +111,7 @@ impl OptionsEffets {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))] // seul Linux a l'extension GNOME
 pub enum EtatExtension {
     /// Installée et chargée par GNOME : tout est prêt.
     Prete,

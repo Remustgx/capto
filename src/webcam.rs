@@ -5,7 +5,7 @@
 //! Les images viennent de ffmpeg (v4l2 → RGBA brut), lues dans un fil à part.
 
 use eframe::egui;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::{Arc, Mutex};
 
 pub const ID: &str = "capto-webcam";
@@ -201,7 +201,7 @@ impl Bulle {
                         ui.painter().circle_stroke(
                             zone.center(),
                             rayon,
-                            egui::Stroke::new(3.0, accent),
+                            egui::Stroke::new(3.0_f32, accent),
                         );
                         rep.on_hover_cursor(egui::CursorIcon::Grab);
                     });

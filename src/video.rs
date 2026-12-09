@@ -12,7 +12,9 @@ use eframe::egui;
 use image::RgbaImage;
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
+#[cfg(target_os = "linux")]
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
@@ -29,6 +31,7 @@ enum Message {
 /// Réglages d'un enregistrement.
 #[derive(Clone, Debug)]
 pub struct Reglages {
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // lu seulement par l'enregistrement Linux
     pub micro: bool,
     /// Qualité x264 (18 = haute, 23 = normale, 28 = légère).
     pub crf: u32,

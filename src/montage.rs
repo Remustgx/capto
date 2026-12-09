@@ -12,7 +12,7 @@ use crate::theme::{self, Genre};
 use eframe::egui::{self, pos2, vec2, Color32, Rect, RichText, Sense, Stroke};
 use image::RgbaImage;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::mpsc::{self, Receiver, Sender};
 
 const VIGNETTES: usize = 10;
@@ -590,7 +590,7 @@ impl Montage {
             voile,
         );
         let gardee = Rect::from_min_max(pos2(xd, bande.min.y), pos2(xf, bande.max.y));
-        peintre.rect_stroke(gardee.expand(1.0), 4.0, Stroke::new(2.5, theme::accent()));
+        peintre.rect_stroke(gardee.expand(1.0), 4.0, Stroke::new(2.5_f32, theme::accent()));
         for x in [xd, xf] {
             let poignee = Rect::from_center_size(
                 pos2(x, bande.center().y),
@@ -603,14 +603,14 @@ impl Montage {
                         pos2(x - 2.5, bande.center().y + dy),
                         pos2(x + 2.5, bande.center().y + dy),
                     ],
-                    Stroke::new(1.5, Color32::WHITE),
+                    Stroke::new(1.5_f32, Color32::WHITE),
                 );
             }
         }
         let xp = x_de(self.position);
         peintre.line_segment(
             [pos2(xp, bande.min.y - 8.0), pos2(xp, bande.max.y + 8.0)],
-            Stroke::new(2.0, Color32::WHITE),
+            Stroke::new(2.0_f32, Color32::WHITE),
         );
         peintre.circle_filled(pos2(xp, bande.min.y - 8.0), 4.0, Color32::WHITE);
 

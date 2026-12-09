@@ -1190,11 +1190,11 @@ impl Editeur {
                     let boite = f.boite(&mesure);
                     let cadre = Rect::from_min_max(vers_ecran(boite.min), vers_ecran(boite.max))
                         .expand(4.0);
-                    peintre.rect_stroke(cadre, 3.0, Stroke::new(1.5, theme::accent()));
+                    peintre.rect_stroke(cadre, 3.0, Stroke::new(1.5_f32, theme::accent()));
                     for q in f.poignees() {
                         let r = Rect::from_center_size(vers_ecran(q), vec2(9.0, 9.0));
                         peintre.rect_filled(r, 2.0, Color32::WHITE);
-                        peintre.rect_stroke(r, 2.0, Stroke::new(1.5, theme::accent()));
+                        peintre.rect_stroke(r, 2.0, Stroke::new(1.5_f32, theme::accent()));
                     }
                 }
 
@@ -1278,7 +1278,7 @@ impl Editeur {
                 .show(ctx, |ui| {
                     egui::Frame::none()
                         .fill(Color32::from_black_alpha(if dans_bulle { 40 } else { 150 }))
-                        .stroke(Stroke::new(1.0, theme::accent()))
+                        .stroke(Stroke::new(1.0_f32, theme::accent()))
                         .rounding(8.0)
                         .inner_margin(egui::Margin::same(6.0))
                         .show(ui, |ui| {
@@ -1469,10 +1469,10 @@ impl Editeur {
                 let r = Rect::from_min_max(vers_ecran(a.min(b)), vers_ecran(a.max(b)));
                 if self.outil == Outil::Flou {
                     peintre.rect_filled(r, 0.0, Color32::from_gray(128).gamma_multiply(0.6));
-                    peintre.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::WHITE));
+                    peintre.rect_stroke(r, 0.0, Stroke::new(1.0_f32, Color32::WHITE));
                 } else {
-                    peintre.rect_stroke(r, 0.0, Stroke::new(2.0, Color32::WHITE));
-                    peintre.rect_stroke(r.expand(1.0), 0.0, Stroke::new(1.0, Color32::BLACK));
+                    peintre.rect_stroke(r, 0.0, Stroke::new(2.0_f32, Color32::WHITE));
+                    peintre.rect_stroke(r.expand(1.0), 0.0, Stroke::new(1.0_f32, Color32::BLACK));
                 }
                 return;
             }
@@ -1501,7 +1501,7 @@ fn choix_tailles(ui: &mut egui::Ui, valeurs: &[f32], courant: &mut f32, texte: b
                 p.rect_stroke(
                     r,
                     7.0,
-                    Stroke::new(1.0, theme::accent().gamma_multiply(0.8)),
+                    Stroke::new(1.0_f32, theme::accent().gamma_multiply(0.8)),
                 );
             }
             let encre = if choisi {

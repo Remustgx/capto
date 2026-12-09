@@ -5,7 +5,7 @@
 //! l'ordre : pw-play (PipeWire, Ubuntu récent), paplay, aplay, ffplay.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 const FREQUENCE: u32 = 48_000;
 
