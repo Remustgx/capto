@@ -146,9 +146,9 @@ Le tag doit correspondre à la version de `Cargo.toml`. Pour construire le
 
 ## Licence
 
-Capto est un logiciel libre, sous licence [GPL-3.0 ou plus récente](LICENSE) :
-tu peux l'utiliser, l'étudier, le modifier et le partager, à condition de
-partager tes modifications sous la même licence. Il est fourni sans garantie.
+Capto est un logiciel libre, sous [licence MIT](LICENSE) : tu peux
+l'utiliser, le modifier et le partager librement, à condition de garder
+l'avis de copyright. Il est fourni sans garantie.
 
 ffmpeg, inclus dans l'installeur Windows, a sa propre licence
 (`LICENCE-ffmpeg.txt` dans le dossier d'installation).

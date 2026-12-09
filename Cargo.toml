@@ -3,7 +3,7 @@ name = "capto"
 version = "0.8.0"
 edition = "2021"
 description = "Capto : capture d'écran façon Screenpresso, en Rust + egui"
-license = "GPL-3.0-or-later"
+license = "MIT"
 repository = "https://github.com/Remustgx/capto"
 
 [dependencies]
