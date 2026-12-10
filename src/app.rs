@@ -64,6 +64,12 @@ struct Capture {
     modifiee: bool,
 }
 
+/// Carte de la liste glissée hors de Capto.
+enum Glisse {
+    Image(usize),
+    Video(usize),
+}
+
 struct Video {
     chemin: PathBuf,
     nom: String,
@@ -1095,6 +1101,30 @@ impl App {
 
     // ───────────────────────── Sorties ─────────────────────────
 
+    /// Glisser une carte vers un dossier, un courriel ou un site web.
+    fn glisser(&mut self, g: Glisse) {
+        let chemin = match g {
+            Glisse::Video(i) => self.videos.get(i).map(|v| v.chemin.clone()),
+            Glisse::Image(i) => self.historique.get(i).and_then(|c| match (&c.chemin, &c.image) {
+                (Some(p), _) if !c.modifiee => Some(p.clone()),
+                // Pas encore écrite (ou retouchée) : une copie à jour dans le cache.
+                (_, Some(image)) => {
+                    let dossier = crate::securite::dossier_cache()?.join("glisser");
+                    std::fs::create_dir_all(&dossier).ok()?;
+                    let nom: String = c.nom.chars().filter(|c| !"/\\:*?\"<>|".contains(*c)).collect();
+                    let p = dossier.join(format!("{}.png", if nom.is_empty() { "capture" } else { &nom }));
+                    sortie::sauvegarder_sur(image, &p).ok().map(|_| p)
+                }
+                _ => None,
+            }),
+        };
+        if let Some(chemin) = chemin {
+            if let Err(e) = crate::glisser::glisser(&chemin) {
+                self.statut = e;
+            }
+        }
+    }
+
     fn copier(&mut self, image: &RgbaImage) -> Result<(), String> {
         if self.presse_papier.is_none() {
             self.presse_papier = Some(arboard::Clipboard::new().map_err(|e| e.to_string())?);
@@ -1794,6 +1824,7 @@ impl App {
         let mut nouvelle = None;
         let mut double_clic = false;
         let mut nouvelle_video = None;
+        let mut a_glisser = None;
         let mut lire_video = false;
         let mut gif = false;
         let mut ouvrir_gif = false;
@@ -1829,6 +1860,9 @@ impl App {
                         Onglet::Images => {
                             for i in (0..self.historique.len()).rev() {
                                 let rep = carte(ui, &self.historique[i], self.courante == Some(i));
+                                if rep.drag_started() {
+                                    a_glisser = Some(Glisse::Image(i));
+                                }
                                 if rep.clicked() {
                                     nouvelle = Some(i);
                                 }
@@ -1848,6 +1882,9 @@ impl App {
                                     &self.videos[i],
                                     self.video_courante == Some(i),
                                 );
+                                if rep.drag_started() {
+                                    a_glisser = Some(Glisse::Video(i));
+                                }
                                 if rep.clicked() {
                                     nouvelle_video = Some(i);
                                 }
@@ -1872,6 +1909,9 @@ impl App {
         }
         if nouvelle_video.is_some() {
             self.video_courante = nouvelle_video;
+        }
+        if let Some(g) = a_glisser {
+            self.glisser(g);
         }
 
         // ── Aperçu ──
@@ -2267,7 +2307,7 @@ fn carte(ui: &mut egui::Ui, c: &Capture, choisie: bool) -> egui::Response {
     let largeur = ui.available_width();
     let ratio = c.taille.map_or(0.5625, |[w, h]| h as f32 / w.max(1) as f32);
     let hauteur_image = ((largeur - 12.0) * ratio).clamp(50.0, 160.0);
-    let (rect, rep) = ui.allocate_exact_size(vec2(largeur, hauteur_image + 36.0), Sense::click());
+    let (rect, rep) = ui.allocate_exact_size(vec2(largeur, hauteur_image + 36.0), Sense::click_and_drag());
 
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
@@ -2355,7 +2395,7 @@ pub fn icone_app() -> std::sync::Arc<egui::IconData> {
 fn carte_video(ui: &mut egui::Ui, v: &Video, choisie: bool) -> egui::Response {
     let largeur = ui.available_width();
     let hauteur_image = ((largeur - 12.0) * 0.5625).clamp(50.0, 160.0);
-    let (rect, rep) = ui.allocate_exact_size(vec2(largeur, hauteur_image + 36.0), Sense::click());
+    let (rect, rep) = ui.allocate_exact_size(vec2(largeur, hauteur_image + 36.0), Sense::click_and_drag());
 
     if ui.is_rect_visible(rect) {
         let p = ui.painter();

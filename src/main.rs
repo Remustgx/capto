@@ -11,6 +11,7 @@ mod bibliotheque;
 mod bureau;
 mod capture;
 mod editeur;
+mod glisser;
 mod effets;
 mod icones;
 mod ipc;
@@ -111,6 +112,10 @@ fn main() -> eframe::Result {
             }
         }
         if std::env::var_os("DISPLAY").is_some() {
+            // Gardée pour la fenêtre « glisser » (GTK), qui, elle, parle Wayland.
+            if let Some(w) = std::env::var_os("WAYLAND_DISPLAY") {
+                std::env::set_var("CAPTO_WAYLAND_DISPLAY", w);
+            }
             std::env::remove_var("WAYLAND_DISPLAY");
         } else {
             eprintln!(

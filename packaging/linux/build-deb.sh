@@ -31,7 +31,7 @@ Priority: optional
 Architecture: ${ARCH}
 Installed-Size: ${TAILLE}
 Depends: wmctrl, ffmpeg, gstreamer1.0-tools, gstreamer1.0-pipewire, xdg-desktop-portal-gnome | xdg-desktop-portal, libgtk-3-0 | libgtk-3-0t64, acl, curl, pkexec | policykit-1
-Recommends: gnome-session-canberra, pulseaudio-utils
+Recommends: gnome-session-canberra, pulseaudio-utils, python3-gi, gir1.2-gtk-3.0
 Maintainer: Capto <https://github.com/Remustgx/capto>
 Homepage: https://github.com/Remustgx/capto
 Description: Capture d'écran façon Screenpresso

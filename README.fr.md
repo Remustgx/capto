@@ -33,10 +33,16 @@ flou, etc. Capto filme aussi l'écran en MP4 et exporte en GIF.
 | | Installeur | Portable |
 |---|---|---|
 | Windows 10 / 11 | [capto-windows-x86_64-setup.exe](https://github.com/Remustgx/capto/releases/latest/download/capto-windows-x86_64-setup.exe) | [zip](https://github.com/Remustgx/capto/releases/latest/download/capto-windows-x86_64.zip) (ffmpeg à installer à part) |
-| Ubuntu 22.04+ | [capto_amd64.deb](https://github.com/Remustgx/capto/releases/latest/download/capto_amd64.deb) | [tar.gz](https://github.com/Remustgx/capto/releases/latest/download/capto-linux-x86_64.tar.gz) |
+| Ubuntu 22.04+, Debian 12+ | [capto_amd64.deb](https://github.com/Remustgx/capto/releases/latest/download/capto_amd64.deb) | [tar.gz](https://github.com/Remustgx/capto/releases/latest/download/capto-linux-x86_64.tar.gz) |
+| Fedora, openSUSE | [capto-linux-x86_64.rpm](https://github.com/Remustgx/capto/releases/latest/download/capto-linux-x86_64.rpm) | |
+| Tout Linux | | [capto-x86_64.AppImage](https://github.com/Remustgx/capto/releases/latest/download/capto-x86_64.AppImage) |
 
 L'installeur Windows ne demande pas de droits administrateur et inclut ffmpeg.
-Sous Ubuntu, `sudo apt install ./capto_amd64.deb` installe aussi ce qu'il faut.
+Sous Ubuntu et Debian, `sudo apt install ./capto_amd64.deb` installe aussi ce qu'il faut.
+Sous Fedora, `sudo dnf install ./capto-linux-x86_64.rpm`. L'AppImage se lance telle
+quelle (`chmod +x`, puis double-clic) mais prend ffmpeg et GStreamer du système.
+Capto est fait pour GNOME : sur les autres bureaux, captures et vidéos marchent,
+mais pas les raccourcis clavier ni les effets de clics dans les vidéos.
 
 Au démarrage, Capto regarde sur GitHub s'il y a une nouvelle version et affiche
 une bannière si c'est le cas. On clique sur Installer, il se met à jour et

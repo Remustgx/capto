@@ -34,10 +34,16 @@ The interface is in English or French; it follows your system language, and you 
 | | Installer | Portable |
 |---|---|---|
 | Windows 10 / 11 | [capto-windows-x86_64-setup.exe](https://github.com/Remustgx/capto/releases/latest/download/capto-windows-x86_64-setup.exe) | [zip](https://github.com/Remustgx/capto/releases/latest/download/capto-windows-x86_64.zip) (needs ffmpeg in PATH) |
-| Ubuntu 22.04+ | [capto_amd64.deb](https://github.com/Remustgx/capto/releases/latest/download/capto_amd64.deb) | [tar.gz](https://github.com/Remustgx/capto/releases/latest/download/capto-linux-x86_64.tar.gz) |
+| Ubuntu 22.04+, Debian 12+ | [capto_amd64.deb](https://github.com/Remustgx/capto/releases/latest/download/capto_amd64.deb) | [tar.gz](https://github.com/Remustgx/capto/releases/latest/download/capto-linux-x86_64.tar.gz) |
+| Fedora, openSUSE | [capto-linux-x86_64.rpm](https://github.com/Remustgx/capto/releases/latest/download/capto-linux-x86_64.rpm) | |
+| Any Linux | | [capto-x86_64.AppImage](https://github.com/Remustgx/capto/releases/latest/download/capto-x86_64.AppImage) |
 
 The Windows installer doesn't need admin rights and comes with ffmpeg. On
-Ubuntu, `sudo apt install ./capto_amd64.deb` pulls in what it needs.
+Ubuntu and Debian, `sudo apt install ./capto_amd64.deb` pulls in what it needs.
+On Fedora, `sudo dnf install ./capto-linux-x86_64.rpm`. The AppImage runs as is
+(`chmod +x`, then open it) but needs ffmpeg and GStreamer from your system.
+Capto is made for GNOME: on other desktops, captures and videos work, but the
+keyboard shortcuts and the video click effects don't.
 
 Capto checks GitHub for a new version when it starts and shows a banner if
 there is one. Click Install and it updates itself and restarts. Older versions

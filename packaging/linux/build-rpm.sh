@@ -24,7 +24,7 @@ Summary:        Capture d'écran, annotations et vidéo
 License:        MIT
 URL:            https://github.com/Remustgx/capto
 Requires:       /usr/bin/ffmpeg /usr/bin/wmctrl /usr/bin/gst-launch-1.0 /usr/bin/curl /usr/bin/setfacl /usr/bin/pkexec
-Recommends:     pipewire-gstreamer xdg-desktop-portal
+Recommends:     pipewire-gstreamer xdg-desktop-portal python3-gobject gtk3
 %global debug_package %{nil}
 %global __strip /bin/true
 

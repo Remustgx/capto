@@ -31,6 +31,8 @@ ksni = { version = "0.3", default-features = false, features = ["blocking", "asy
 xcap = "0.7"
 global-hotkey = "0.6"
 tray-icon = "0.19"
+drag = "2.1"
+raw-window-handle = "0.6"
 
 [profile.release]
 strip = true
