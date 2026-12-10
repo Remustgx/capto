@@ -121,7 +121,7 @@ export default class CaptoEffets extends Extension {
     // ───────────── Méthodes D-Bus ─────────────
 
     Version() {
-        return '2';
+        return '3';
     }
 
     Configurer(couleur, echelle, comete, projecteur) {
@@ -177,6 +177,7 @@ export default class CaptoEffets extends Extension {
             Main.uiGroup.add_child(this._halo);
         }
         this._dernierePosition = null;
+        this._dernierPointeur = null;
         this._minuteur = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 16, () => this._suivre());
     }
 
@@ -283,17 +284,23 @@ export default class CaptoEffets extends Extension {
             return GLib.SOURCE_REMOVE;
         }
         const [x, y, mods] = global.get_pointer();
-        if (this._halo) {
+        // Souris immobile : rien à redessiner (le projecteur couvre tout l'écran).
+        const q = this._dernierPointeur;
+        const bouge = !q || q[0] !== x || q[1] !== y;
+        this._dernierPointeur = [x, y];
+        if (this._halo && bouge) {
             const t = this._halo.width;
             this._halo.set_position(x - t / 2, y - t / 2);
         }
-        if (this._effetProjecteur) {
+        if (this._effetProjecteur && bouge) {
             this._effetProjecteur.regler(x, y, this._projecteur.width, this._projecteur.height,
                 90 * this._echelle);
         }
-        if (this._comete) {
+        if (this._comete && bouge) {
             const p = this._dernierePosition;
-            if (!p || Math.hypot(x - p[0], y - p[1]) >= 3) {
+            // Une pastille tous les 12 px : la traînée reste continue sans
+            // créer des dizaines d'éléments animés par seconde.
+            if (!p || Math.hypot(x - p[0], y - p[1]) >= 12 * this._echelle) {
                 this._etincelleComete(x, y);
                 this._dernierePosition = [x, y];
             }

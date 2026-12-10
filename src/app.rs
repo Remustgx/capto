@@ -29,6 +29,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 mod ui_maj;
+mod ui_panneau;
 mod ui_reglages;
 use ui_maj::EtatMaj;
 
@@ -154,6 +155,8 @@ pub struct App {
     widget_visible: bool,
     /// Icône dans la barre du système (None : pas de zone d'icônes).
     barre: Option<crate::barre::Barre>,
+    /// Panneau ouvert depuis l'icône de la barre.
+    panneau: Option<ui_panneau::Panneau>,
     /// Diagnostic : redessins comptés pendant la seconde en cours, et la
     /// valeur de la seconde précédente.
     compteur_images: (Instant, u32, u32),
@@ -303,6 +306,7 @@ impl App {
             demarrage: bureau::demarrage_actif(),
             widget_visible: r.widget,
             barre: crate::barre::Barre::demarrer(),
+            panneau: None,
             compteur_images: (Instant::now(), 0, 0),
             message_systeme: None,
             webcam: r.webcam.clone(),
@@ -1292,6 +1296,8 @@ impl App {
                     let oui = !e.en_pause();
                     e.mettre_en_pause(oui);
                 }
+            } else if commande == "panneau" {
+                self.basculer_panneau(ctx);
             } else if commande == "quitter" {
                 ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
             }
@@ -2199,6 +2205,7 @@ impl eframe::App for App {
         self.afficher_fenetre(ctx);
         self.afficher_flash(ctx);
         effets::superposition(ctx);
+        self.afficher_panneau(ctx);
         self.afficher_compte(ctx);
         // (Pas de rappel régulier du premier plan : GNOME redessine la
         // fenêtre à chaque fois et le widget clignotait. On le redemande

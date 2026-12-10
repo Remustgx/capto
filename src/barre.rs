@@ -34,6 +34,19 @@ fn logo(taille: u32, enregistre: bool) -> image::RgbaImage {
     rendu::logo_de(taille, if enregistre { ROUGE } else { ORANGE })
 }
 
+/// Où l'icône a été cliquée (pixels de l'écran), pour y poser le panneau.
+static CLIC: std::sync::Mutex<Option<(f32, f32)>> = std::sync::Mutex::new(None);
+
+pub fn position_clic() -> Option<(f32, f32)> {
+    *CLIC.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Clic gauche sur l'icône : le panneau Capto (le clic droit garde le menu).
+fn clic_gauche(position: Option<(f32, f32)>) {
+    *CLIC.lock().unwrap_or_else(|e| e.into_inner()) = position;
+    crate::ipc::envoyer_local("panneau");
+}
+
 pub struct Barre {
     etat: (bool, bool),
     imp: imp::Icone,
@@ -66,7 +79,10 @@ mod imp {
     }
 
     impl ksni::Tray for Tray {
-        const MENU_ON_ACTIVATE: bool = true;
+        fn activate(&mut self, x: i32, y: i32) {
+            // GNOME envoie parfois (0, 0) : on place alors le panneau en haut à droite.
+            super::clic_gauche(((x, y) != (0, 0)).then_some((x as f32, y as f32)));
+        }
 
         fn id(&self) -> String {
             "capto".into()
@@ -130,7 +146,7 @@ mod imp {
 #[cfg(target_os = "windows")]
 mod imp {
     use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
-    use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
+    use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
     pub struct Icone(TrayIcon);
 
@@ -153,10 +169,22 @@ mod imp {
     impl Icone {
         pub fn demarrer() -> Option<Self> {
             MenuEvent::set_event_handler(Some(|e: MenuEvent| crate::ipc::envoyer_local(&e.id.0)));
+            TrayIconEvent::set_event_handler(Some(|e: TrayIconEvent| {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    position,
+                    ..
+                } = e
+                {
+                    super::clic_gauche(Some((position.x as f32, position.y as f32)));
+                }
+            }));
             let icone = TrayIconBuilder::new()
                 .with_menu(Box::new(menu(false, false)))
                 .with_icon(icone(false)?)
                 .with_tooltip("Capto")
+                .with_menu_on_left_click(false)
                 .build();
             match icone {
                 Ok(i) => Some(Icone(i)),

@@ -12,7 +12,7 @@ use crate::theme::Accent;
 use std::time::{Duration, Instant};
 
 /// Version de l'extension livrée avec ce Capto (voir `Version()` dans extension.js).
-const VERSION_EXTENSION: &str = "2";
+const VERSION_EXTENSION: &str = "3";
 
 /// Taille des animations.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -57,7 +57,7 @@ const METADATA: &str = r#"{
   "name": "Capto – effets d'enregistrement",
   "description": "Animations des clics, de la roulette et des touches pendant les enregistrements vidéo de Capto.",
   "shell-version": ["45", "46", "47", "48", "49", "50", "51"],
-  "version": 2
+  "version": 3
 }
 "#;
 
