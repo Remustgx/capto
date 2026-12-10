@@ -18,7 +18,12 @@ fn entrees(enregistre: bool, pause: bool) -> Vec<(&'static str, &'static str)> {
             ("pause", if pause { t!("Reprendre", "Resume") } else { t!("Pause", "Pause") }),
         ]
     } else {
-        vec![
+        let mut v = vec![];
+        // Sous Ubuntu, un clic gauche simple ouvre ce menu (règle de GNOME) : le panneau y est.
+        if cfg!(target_os = "linux") {
+            v.extend([("panneau", t!("Panneau Capto", "Capto panel")), ("", "")]);
+        }
+        v.extend([
             ("zone", t!("Zone", "Area")),
             ("fenetre", t!("Fenêtre", "Window")),
             ("ecran", t!("Écran", "Screen")),
@@ -26,7 +31,8 @@ fn entrees(enregistre: bool, pause: bool) -> Vec<(&'static str, &'static str)> {
             ("", ""),
             ("afficher", t!("Ouvrir Capto", "Open Capto")),
             ("quitter", t!("Quitter", "Quit")),
-        ]
+        ]);
+        v
     }
 }
 
