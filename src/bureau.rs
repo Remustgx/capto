@@ -18,7 +18,7 @@ fn installer_lanceur() -> Result<(), String> {
     // Ancienne version (« ClicClac ») : on retire son lanceur et son icône.
     let _ = std::fs::remove_file(donnees.join("applications/clicclac.desktop"));
     let _ = std::fs::remove_file(donnees.join("icons/hicolor/256x256/apps/clicclac.png"));
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = crate::maj::programme().map_err(|e| e.to_string())?;
 
     // L'icône (le logo, en 256 × 256).
     let dossier_icone = donnees.join("icons/hicolor/256x256/apps");
@@ -87,7 +87,7 @@ pub fn definir_demarrage(actif: bool) -> Result<(), String> {
             Err(e) => Err(e.to_string()),
         };
     }
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = crate::maj::programme().map_err(|e| e.to_string())?;
     let contenu = format!(
         "[Desktop Entry]\n\
          Type=Application\n\
@@ -124,7 +124,7 @@ pub fn demarrage_actif() -> bool {
 pub fn definir_demarrage(actif: bool) -> Result<(), String> {
     let mut c = crate::sortie::commande("reg");
     if actif {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let exe = crate::maj::programme().map_err(|e| e.to_string())?;
         c.args(["add", CLE_RUN, "/v", "Capto", "/t", "REG_SZ", "/f", "/d"])
             .arg(format!("\"{}\"", exe.display()));
     } else {

@@ -7,6 +7,8 @@
 //!
 //! Paquets attendus dans chaque Release (voir .github/workflows/release.yml) :
 //!   capto_<v>_amd64.deb                     installé en /usr/bin (apt)
+//!   capto-<v>-linux-x86_64.rpm              installé en /usr/bin (rpm : Fedora, openSUSE)
+//!   capto-<v>-x86_64.AppImage               un seul fichier, n'importe quel Linux
 //!   capto-<v>-linux-x86_64.tar.gz           copie décompressée
 //!   capto-<v>-windows-x86_64.zip            capto.exe seul (mise à jour)
 //!   capto-<v>-windows-x86_64-setup.exe      installeur (première installation)
@@ -36,21 +38,46 @@ pub struct Derniere {
 enum Installation {
     /// Paquet Debian (/usr/bin) : le nouveau .deb est installé par apt (mot de passe).
     Deb,
+    /// Paquet RPM (/usr/bin, sans dpkg) : installé par rpm (mot de passe).
+    Rpm,
+    /// AppImage : le fichier lui-même est remplacé.
+    AppImage,
     /// Installeur Windows ou copie décompressée : on remplace le programme.
     Fichier,
 }
 
 fn installation() -> Installation {
-    if cfg!(target_os = "linux") && std::env::current_exe().is_ok_and(|e| e.starts_with("/usr/")) {
-        Installation::Deb
+    if !cfg!(target_os = "linux") {
+        Installation::Fichier
+    } else if appimage().is_some() {
+        Installation::AppImage
+    } else if std::env::current_exe().is_ok_and(|e| e.starts_with("/usr/")) {
+        if Path::new("/var/lib/dpkg/info/capto.list").exists() {
+            Installation::Deb
+        } else {
+            Installation::Rpm
+        }
     } else {
         Installation::Fichier
     }
 }
 
+/// Le fichier .AppImage d'où Capto a été lancé (son programme tourne, lui,
+/// depuis un dossier temporaire).
+fn appimage() -> Option<PathBuf> {
+    std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_file())
+}
+
+/// Le programme à lancer pour ouvrir Capto (raccourcis, menu, démarrage).
+pub fn programme() -> std::io::Result<PathBuf> {
+    appimage().map_or_else(std::env::current_exe, Ok)
+}
+
 fn suffixe(i: Installation, windows: bool) -> &'static str {
     match i {
         Installation::Deb => "_amd64.deb",
+        Installation::Rpm => "-linux-x86_64.rpm",
+        Installation::AppImage => "-x86_64.AppImage",
         Installation::Fichier if windows => "-windows-x86_64.zip",
         Installation::Fichier => "-linux-x86_64.tar.gz",
     }
@@ -265,7 +292,16 @@ pub fn installer(d: &Derniere, tx: &Sender<Progres>) -> Result<PathBuf, String> 
         )?;
         return std::env::current_exe().map_err(|e| e.to_string());
     }
+    if installation() == Installation::Rpm {
+        etape(t!("Installation du paquet (mot de passe demandé)…", "Installing the package (password required)…"));
+        lancer("pkexec", &["rpm", "-U", "--oldpackage", &f_txt])?;
+        return std::env::current_exe().map_err(|e| e.to_string());
+    }
     etape(t!("Installation…", "Installing…"));
+    if let Some(exe) = appimage() {
+        remplacer(&fichier, &exe)?;
+        return Ok(exe);
+    }
     // tar décompresse le .tar.gz partout, et le .zip sous Windows 10+.
     let options = if nom.ends_with(".zip") { "-xf" } else { "-xzf" };
     lancer("tar", &[options, &f_txt, "-C", &d_txt])?;
@@ -382,6 +418,10 @@ mod tests {
         assert_eq!(suffixe(Installation::Deb, false), "_amd64.deb");
         assert_eq!(suffixe(Installation::Fichier, true), "-windows-x86_64.zip");
         assert_eq!(suffixe(Installation::Fichier, false), "-linux-x86_64.tar.gz");
+        // le .rpm et l'AppImage ne se confondent ni entre eux ni avec le .tar.gz
+        for (a, b) in [(Installation::Rpm, Installation::AppImage), (Installation::Rpm, Installation::Fichier), (Installation::AppImage, Installation::Fichier)] {
+            assert!(!suffixe(a, false).ends_with(suffixe(b, false)) && !suffixe(b, false).ends_with(suffixe(a, false)));
+        }
         // le setup.exe ne finit pas comme le .zip : jamais pris pour une mise à jour
         assert!(!"capto-0.9.0-windows-x86_64-setup.exe".ends_with(suffixe(Installation::Fichier, true)));
     }

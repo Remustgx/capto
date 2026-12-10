@@ -21,12 +21,13 @@ mod imp {
     ];
 
     /// (sous-chemin, nom affiché dans GNOME, option de Capto)
-    fn actions() -> [(&'static str, &'static str, &'static str); 4] {
+    fn actions() -> [(&'static str, &'static str, &'static str); 5] {
         [
             ("capto", t!("Capto (zone)", "Capto (area)"), "--zone"),
             ("capto-ecran", t!("Capto (écran)", "Capto (screen)"), "--ecran"),
             ("capto-fenetre", t!("Capto (fenêtre)", "Capto (window)"), "--fenetre"),
             ("capto-video", t!("Capto (vidéo)", "Capto (video)"), "--video"),
+            ("capto-video-ecran", t!("Capto (vidéo plein écran)", "Capto (full-screen video)"), "--video-ecran"),
         ]
     }
 
@@ -71,14 +72,14 @@ mod imp {
     }
 
     fn exe() -> Result<String, String> {
-        std::env::current_exe()
+        crate::maj::programme()
             .map(|e| e.display().to_string())
             .map_err(|e| tf!("Exécutable introuvable : {e}", "Executable not found: {e}"))
     }
 
     pub fn installer(r: &Raccourcis) -> Result<String, String> {
         let exe = exe()?;
-        let touches = [&r.zone, &r.ecran, &r.fenetre, &r.video];
+        let touches = [&r.zone, &r.ecran, &r.fenetre, &r.video, &r.video_ecran];
         let voulues: Vec<String> = touches
             .iter()
             .map(|t| t.trim().to_string())
@@ -149,6 +150,7 @@ mod imp {
                 ecran: String::new(),
                 fenetre: String::new(),
                 video: String::new(),
+                video_ecran: String::new(),
             })
             .map(|_| ());
         }
@@ -262,6 +264,7 @@ mod win {
                 (&r.ecran, "ecran"),
                 (&r.fenetre, "fenetre"),
                 (&r.video, "video"),
+                (&r.video_ecran, "video-ecran"),
             ] {
                 if touche.trim().is_empty() {
                     continue;

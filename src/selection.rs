@@ -1,7 +1,7 @@
 //! Sélecteur de zone façon Screenpresso : l'écran est figé, on trace un
 //! rectangle. Loupe et dimensions en direct.
 //!
-//! Glisser = choisir la zone · Entrée = tout l'écran · Échap / clic droit = annuler
+//! Glisser = choisir la zone · Entrée ou Espace = tout l'écran · Échap / clic droit = annuler
 
 use eframe::egui::{self, pos2, vec2, Color32, FontId, Pos2, Rect, Sense, Stroke};
 use image::RgbaImage;
@@ -47,7 +47,7 @@ impl Selection {
         let (echap, entree, fermer) = ctx.input(|i| {
             (
                 i.key_pressed(egui::Key::Escape),
-                i.key_pressed(egui::Key::Enter),
+                i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space),
                 i.viewport().close_requested(),
             )
         });
@@ -129,13 +129,13 @@ impl Selection {
                             ecran.center_top() + vec2(-210.0, 24.0),
                             if self.pour_video {
                                 t!(
-                                    "Vidéo — glisser : zone à filmer · Entrée : tout l'écran · Échap : annuler",
-                                    "Video — drag: area to record · Enter: full screen · Esc: cancel"
+                                    "Vidéo — glisser : zone à filmer · Entrée ou Espace : tout l'écran · Échap : annuler",
+                                    "Video — drag: area to record · Enter or Space: full screen · Esc: cancel"
                                 )
                             } else {
                                 t!(
-                                    "Glisser : zone · Entrée : tout l'écran · Échap : annuler",
-                                    "Drag: area · Enter: full screen · Esc: cancel"
+                                    "Glisser : zone · Entrée ou Espace : tout l'écran · Échap : annuler",
+                                    "Drag: area · Enter or Space: full screen · Esc: cancel"
                                 )
                             },
                         );

@@ -5,6 +5,8 @@
 # Paquets (les noms comptent : Capto les cherche pour se mettre à jour, voir src/maj.rs) :
 #   capto_<v>_amd64.deb                    Ubuntu (menu, icône) — mise à jour du .deb
 #   capto-<v>-linux-x86_64.tar.gz          Ubuntu, copie décompressée
+#   capto-<v>-linux-x86_64.rpm             Fedora, openSUSE — mise à jour du .rpm
+#   capto-<v>-x86_64.AppImage              tout Linux, un seul fichier — se remplace lui-même
 #   capto-<v>-windows-x86_64-setup.exe     Windows, installeur (sans droits admin)
 #   capto-<v>-windows-x86_64.zip           Windows, capto.exe seul — mise à jour
 # Lancement à la main avec « dry » coché : tout est construit et gardé comme
@@ -72,7 +74,7 @@ jobs:
 
       - name: Outils (Ubuntu)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev pkg-config fakeroot
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev pkg-config fakeroot rpm
 
       - name: Compilation et tests
         shell: bash
@@ -92,7 +94,14 @@ jobs:
           dpkg-deb -c "capto_${VER}_amd64.deb" > contenu.txt
           grep -q usr/bin/capto contenu.txt
           grep -q usr/share/applications/capto.desktop contenu.txt
-          mv "capto_${VER}_amd64.deb" "$D.tar.gz" out/
+          packaging/linux/build-rpm.sh target/release/capto "$VER"
+          rpm -qlp "capto-$VER-linux-x86_64.rpm" | grep -q /usr/bin/capto
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          packaging/linux/build-appimage.sh target/release/capto "$VER" "$PWD/appimagetool"
+          # vérif : l'AppImage contient le programme
+          "./capto-$VER-x86_64.AppImage" --appimage-extract usr/bin/capto >/dev/null && test -x squashfs-root/usr/bin/capto
+          mv "capto_${VER}_amd64.deb" "$D.tar.gz" "capto-$VER-linux-x86_64.rpm" "capto-$VER-x86_64.AppImage" out/
 
       - name: Paquets Windows
         if: runner.os == 'Windows'

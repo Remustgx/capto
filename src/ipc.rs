@@ -15,7 +15,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 /// Commandes acceptées (tout le reste est ignoré).
-const COMMANDES: [&str; 6] = ["zone", "fenetre", "ecran", "video", "afficher", "stop"];
+const COMMANDES: [&str; 7] = ["zone", "fenetre", "ecran", "video", "video-ecran", "afficher", "stop"];
 
 /// Lit une ligne courte (64 octets au plus) et ne garde qu'une commande connue.
 fn lire_commande(flux: impl Read) -> Option<String> {

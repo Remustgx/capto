@@ -38,7 +38,7 @@ pub const NOM: &str = "Capto";
 /// garder au premier plan.
 pub const TITRE_WIDGET: &str = "Capto widget";
 
-type ResultatCapture = Result<RgbaImage, String>;
+type ResultatCapture = Result<Vec<(Option<capture::Ecran>, RgbaImage)>, String>;
 
 /// Languette repliée, collée en haut de l'écran.
 pub const WIDGET_REPLIE: [f32; 2] = [150.0, 14.0];
@@ -120,7 +120,8 @@ enum Etape {
         /// Au-delà, on abandonne (portail GNOME bloqué) : le widget revient.
         limite: Instant,
     },
-    Selection(Selection),
+    /// Un sélecteur par écran capturé (Windows : tous les écrans).
+    Selection(Vec<(Option<capture::Ecran>, Selection)>),
 }
 
 pub struct App {
@@ -503,12 +504,12 @@ impl App {
         }
         // Pendant un enregistrement : « Vidéo » l'arrête, le reste attend.
         if let Some(e) = self.enregistrement.as_mut() {
-            if mode == ModeCapture::Video {
+            if matches!(mode, ModeCapture::Video | ModeCapture::VideoEcran) {
                 e.arreter();
             }
             return;
         }
-        if mode == ModeCapture::Video {
+        if matches!(mode, ModeCapture::Video | ModeCapture::VideoEcran) {
             if let Err(e) = video::verifier_outils() {
                 self.statut = e;
                 self.onglet = Onglet::Videos;
@@ -566,43 +567,66 @@ impl App {
                 self.statut = e;
             }
             // (Windows : « Fenêtre » = capture de l'écran puis tracé de la zone.)
-            Ok(image)
+            Ok(images)
                 if matches!(mode, ModeCapture::Zone | ModeCapture::Video)
                     || (cfg!(windows) && mode == ModeCapture::Fenetre) =>
             {
                 let pour_video = mode == ModeCapture::Video;
-                self.etape = Etape::Selection(Selection::new(ctx, image, pour_video));
+                self.etape = Etape::Selection(
+                    images
+                        .into_iter()
+                        .map(|(e, image)| (e, Selection::new(ctx, image, pour_video)))
+                        .collect(),
+                );
             }
-            Ok(image) => {
+            // La capture a seulement servi à choisir l'écran (Windows) : on filme tout.
+            Ok(_) if mode == ModeCapture::VideoEcran => {
                 self.etape = Etape::Repos;
-                self.terminer(ctx, image);
+                self.demarrer_video(ctx, None);
+            }
+            Ok(mut images) => {
+                self.etape = Etape::Repos;
+                if let Some((_, image)) = images.pop() {
+                    self.terminer(ctx, image);
+                }
             }
         }
     }
 
     /// Le sélecteur de zone plein écran (fenêtre séparée).
     fn afficher_selection(&mut self, ctx: &egui::Context) {
-        let Etape::Selection(selecteur) = &mut self.etape else {
+        let Etape::Selection(selecteurs) = &mut self.etape else {
             return;
         };
-        let pour_video = selecteur.pour_video();
-        let mut fenetre = egui::ViewportBuilder::default()
-            .with_title(tf!("{NOM} – sélection", "{NOM} – selection"))
-            .with_fullscreen(true)
-            .with_decorations(false)
-            .with_window_level(egui::WindowLevel::AlwaysOnTop);
-        // Windows : s'ouvrir d'emblée sur l'écran capturé et à sa taille
-        // (sinon : écran principal, et un carré visible avant le plein écran).
-        if let Some(e) = capture::ecran().filter(|_| cfg!(windows)) {
-            fenetre = fenetre
-                .with_position([e.x as f32 / e.f, e.y as f32 / e.f])
-                .with_inner_size([e.w as f32 / e.f, e.h as f32 / e.f]);
+        let mut pour_video = false;
+        let mut issue = selection::Issue::EnCours;
+        for (i, (ecran, selecteur)) in selecteurs.iter_mut().enumerate() {
+            pour_video = selecteur.pour_video();
+            let mut fenetre = egui::ViewportBuilder::default()
+                .with_title(tf!("{NOM} – sélection", "{NOM} – selection"))
+                .with_fullscreen(true)
+                .with_decorations(false)
+                .with_window_level(egui::WindowLevel::AlwaysOnTop);
+            // Windows : s'ouvrir d'emblée sur son écran et à sa taille
+            // (sinon : écran principal, et un carré visible avant le plein écran).
+            if let Some(e) = ecran {
+                fenetre = fenetre
+                    .with_position([e.x as f32 / e.f, e.y as f32 / e.f])
+                    .with_inner_size([e.w as f32 / e.f, e.h as f32 / e.f]);
+            }
+            let ici = ctx.show_viewport_immediate(
+                egui::ViewportId::from_hash_of(("selection-zone", i)),
+                fenetre,
+                |ctx, _classe| selecteur.ui(ctx),
+            );
+            if !matches!(ici, selection::Issue::EnCours) && matches!(issue, selection::Issue::EnCours) {
+                // L'écran choisi : la vidéo et la bulle webcam s'y placent.
+                if ecran.is_some() {
+                    *capture::ECRAN.lock().unwrap_or_else(|e| e.into_inner()) = *ecran;
+                }
+                issue = ici;
+            }
         }
-        let issue = ctx.show_viewport_immediate(
-            egui::ViewportId::from_hash_of("selection-zone"),
-            fenetre,
-            |ctx, _classe| selecteur.ui(ctx),
-        );
         match issue {
             selection::Issue::EnCours => {}
             selection::Issue::Annulee => {

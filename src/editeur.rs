@@ -171,6 +171,8 @@ pub struct Editeur {
     surligneur_libre: bool,
     echelle: f32,
     selection: Option<usize>,
+    /// Numéro choisi pour la prochaine pastille (sinon : le plus grand + 1).
+    numero_choisi: Option<u32>,
     geste: Option<Geste>,
     saisie: Option<Saisie>,
     modifie: bool,
@@ -209,6 +211,7 @@ impl Editeur {
             surligneur_libre: true,
             echelle: 100.0,
             selection: None,
+            numero_choisi: None,
             geste: None,
             saisie: None,
             modifie: false,
@@ -394,7 +397,48 @@ impl Editeur {
         self.echelle = 100.0;
     }
 
+    /// Numéro de la pastille choisie, ou de la prochaine posée.
+    fn choix_numero(&mut self, ui: &mut egui::Ui) {
+        let choisie = self.selection.filter(|i| matches!(self.formes.get(*i), Some(Forme::Etape { .. })));
+        if choisie.is_none() && self.outil != Outil::Etape {
+            return;
+        }
+        theme::separateur(ui);
+        ui.label(theme::discret(t!("N°", "No.")));
+        match choisie {
+            Some(i) => {
+                let Some(Forme::Etape { numero, .. }) = self.formes.get(i) else { return };
+                let mut n = *numero;
+                let rep = ui.add(egui::DragValue::new(&mut n).range(0..=999));
+                // Une seule annulation par glissement (ou par saisie).
+                if rep.drag_started() || (rep.changed() && !rep.dragged()) {
+                    self.memoriser();
+                }
+                if rep.changed() {
+                    if let Some(Forme::Etape { numero, .. }) = self.formes.get_mut(i) {
+                        *numero = n;
+                    }
+                    self.modifie = true;
+                }
+                rep.on_hover_text(t!("Numéro de cette pastille", "Number of this marker"));
+            }
+            None => {
+                let mut n = self.prochain_numero();
+                if ui
+                    .add(egui::DragValue::new(&mut n).range(0..=999))
+                    .on_hover_text(t!("Numéro de la prochaine pastille", "Number of the next marker"))
+                    .changed()
+                {
+                    self.numero_choisi = Some(n);
+                }
+            }
+        }
+    }
+
     fn prochain_numero(&self) -> u32 {
+        if let Some(n) = self.numero_choisi {
+            return n;
+        }
         self.formes
             .iter()
             .filter_map(|f| match f {
@@ -773,6 +817,7 @@ impl Editeur {
                                 })
                                 .response
                                 .on_hover_text(t!("Police", "Font"));
+                            self.choix_numero(ui);
                         }
                         _ => {}
                     }
@@ -1142,9 +1187,11 @@ impl Editeur {
                                 }
                             },
                             Outil::Etape if sous.is_none() => {
+                                let numero = self.prochain_numero();
+                                self.numero_choisi = self.numero_choisi.map(|_| numero + 1);
                                 let forme = Forme::Etape {
                                     centre: dans_image(p),
-                                    numero: self.prochain_numero(),
+                                    numero,
                                     couleur: self.couleur,
                                     rayon: self.taille_texte * 0.6,
                                 };

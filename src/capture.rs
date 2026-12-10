@@ -15,6 +15,8 @@ pub enum ModeCapture {
     Ecran,
     /// Choix de la zone à filmer (même capture que Zone).
     Video,
+    /// Vidéo de tout l'écran, sans tracer de zone.
+    VideoEcran,
 }
 
 impl ModeCapture {
@@ -24,6 +26,7 @@ impl ModeCapture {
             "fenetre" => Some(Self::Fenetre),
             "ecran" => Some(Self::Ecran),
             "video" => Some(Self::Video),
+            "video-ecran" => Some(Self::VideoEcran),
             _ => None,
         }
     }
@@ -47,7 +50,10 @@ pub fn ecran() -> Option<Ecran> {
     *ECRAN.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub fn capturer(mode: ModeCapture) -> Result<RgbaImage, String> {
+/// Une image par écran capturé, avec sa place (Windows ; None ailleurs).
+/// Windows, Zone / Vidéo / Fenêtre : tous les écrans, pour tracer la zone
+/// sur n'importe lequel. Sinon : une seule image.
+pub fn capturer(mode: ModeCapture) -> Result<Vec<(Option<Ecran>, RgbaImage)>, String> {
     imp::capturer(mode)
 }
 
@@ -57,7 +63,11 @@ mod imp {
     use ashpd::desktop::screenshot::Screenshot;
     use image::RgbaImage;
 
-    pub fn capturer(mode: ModeCapture) -> Result<RgbaImage, String> {
+    pub fn capturer(mode: ModeCapture) -> Result<Vec<(Option<super::Ecran>, RgbaImage)>, String> {
+        un(mode).map(|i| vec![(None, i)])
+    }
+
+    fn un(mode: ModeCapture) -> Result<RgbaImage, String> {
         let interactif = mode == ModeCapture::Fenetre;
 
         let uri = pollster::block_on(async {
@@ -101,40 +111,57 @@ mod imp {
         fn GetCursorPos(p: *mut Point) -> i32;
     }
 
-    pub fn capturer(_mode: ModeCapture) -> Result<RgbaImage, String> {
-        // L'écran où se trouve la souris (plusieurs écrans) ; à défaut,
-        // l'écran principal, puis le premier trouvé.
+    /// L'écran où se trouve la souris ; à défaut, le principal, puis le premier.
+    fn sous_souris() -> Result<xcap::Monitor, String> {
         let mut p = Point { x: 0, y: 0 };
-        let sous_souris = (unsafe { GetCursorPos(&mut p) } != 0)
-            .then(|| xcap::Monitor::from_point(p.x, p.y).ok())
-            .flatten();
-        let ecran = match sous_souris {
-            Some(m) => m,
-            None => {
-                let ecrans = xcap::Monitor::all()
-                    .map_err(|e| tf!("Écrans introuvables : {e}", "No screens found: {e}"))?;
-                let principal = ecrans.iter().position(|m| m.is_primary().unwrap_or(false));
-                ecrans
-                    .into_iter()
-                    .nth(principal.unwrap_or(0))
-                    .ok_or_else(|| t!("Aucun écran trouvé", "No screen found").to_string())?
+        if unsafe { GetCursorPos(&mut p) } != 0 {
+            if let Ok(m) = xcap::Monitor::from_point(p.x, p.y) {
+                return Ok(m);
             }
-        };
-        if let (Ok(x), Ok(y), Ok(w), Ok(h), Ok(f)) =
-            (ecran.x(), ecran.y(), ecran.width(), ecran.height(), ecran.scale_factor())
-        {
-            *super::ECRAN.lock().unwrap_or_else(|e| e.into_inner()) = Some(super::Ecran { x, y, w, h, f });
         }
+        let ecrans = xcap::Monitor::all()
+            .map_err(|e| tf!("Écrans introuvables : {e}", "No screens found: {e}"))?;
+        let principal = ecrans.iter().position(|m| m.is_primary().unwrap_or(false));
+        ecrans
+            .into_iter()
+            .nth(principal.unwrap_or(0))
+            .ok_or_else(|| t!("Aucun écran trouvé", "No screen found").to_string())
+    }
 
-        let brute = ecran
+    fn place(m: &xcap::Monitor) -> Option<super::Ecran> {
+        let (x, y, w, h, f) = (m.x().ok()?, m.y().ok()?, m.width().ok()?, m.height().ok()?, m.scale_factor().ok()?);
+        Some(super::Ecran { x, y, w, h, f })
+    }
+
+    fn image(m: &xcap::Monitor) -> Result<RgbaImage, String> {
+        let brute = m
             .capture_image()
             .map_err(|e| tf!("Échec de la capture : {e}", "Capture failed: {e}"))?;
-
         // On reconstruit l'image avec notre version du crate `image`
         // (xcap peut en utiliser une autre).
         let (largeur, hauteur) = (brute.width(), brute.height());
         RgbaImage::from_raw(largeur, hauteur, brute.into_raw())
             .ok_or_else(|| t!("Image capturée invalide", "Invalid captured image").to_string())
+    }
+
+    pub fn capturer(mode: ModeCapture) -> Result<Vec<(Option<super::Ecran>, RgbaImage)>, String> {
+        let souris = sous_souris()?;
+        let ici = place(&souris);
+        *super::ECRAN.lock().unwrap_or_else(|e| e.into_inner()) = ici;
+        let mut images = Vec::new();
+        if matches!(mode, ModeCapture::Zone | ModeCapture::Video | ModeCapture::Fenetre) {
+            // Les autres écrans d'abord : celui de la souris, ouvert en dernier, a le clavier.
+            for m in xcap::Monitor::all().unwrap_or_default() {
+                let e = place(&m);
+                if e.is_some() && e.map(|e| (e.x, e.y)) != ici.map(|e| (e.x, e.y)) {
+                    if let Ok(i) = image(&m) {
+                        images.push((e, i));
+                    }
+                }
+            }
+        }
+        images.push((ici, image(&souris)?));
+        Ok(images)
     }
 }
 
@@ -143,7 +170,7 @@ mod imp {
     use super::ModeCapture;
     use image::RgbaImage;
 
-    pub fn capturer(_mode: ModeCapture) -> Result<RgbaImage, String> {
+    pub fn capturer(_mode: ModeCapture) -> Result<Vec<(Option<super::Ecran>, RgbaImage)>, String> {
         Err(t!("Système non pris en charge", "Unsupported system").to_string())
     }
 }

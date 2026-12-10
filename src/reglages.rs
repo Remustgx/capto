@@ -322,6 +322,7 @@ pub struct Raccourcis {
     pub ecran: String,
     pub fenetre: String,
     pub video: String,
+    pub video_ecran: String,
 }
 
 impl Default for Raccourcis {
@@ -331,6 +332,7 @@ impl Default for Raccourcis {
             ecran: "<Shift>Print".to_string(),
             fenetre: "<Alt>Print".to_string(),
             video: "<Ctrl>Print".to_string(),
+            video_ecran: "<Ctrl><Shift>Print".to_string(),
         }
     }
 }

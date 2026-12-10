@@ -59,6 +59,7 @@ fn main() -> eframe::Result {
         Some(ModeCapture::Fenetre) => "fenetre",
         Some(ModeCapture::Ecran) => "ecran",
         Some(ModeCapture::Video) => "video",
+        Some(ModeCapture::VideoEcran) => "video-ecran",
         None => "afficher",
     };
     // Lancé par une mise à jour : l'ancien Capto est en train de se fermer,
@@ -125,6 +126,8 @@ fn main() -> eframe::Result {
     let fenetre_ouverte = principale || commande.is_none();
     let viewport = egui::ViewportBuilder::default()
         .with_title(app::TITRE_WIDGET)
+        // Windows : pas de bouton dans la barre des tâches (l'icône près de l'horloge suffit).
+        .with_taskbar(false)
         .with_app_id("capto")
         .with_icon(app::icone_app())
         .with_transparent(true)
