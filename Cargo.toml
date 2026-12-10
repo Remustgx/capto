@@ -1,6 +1,6 @@
 [package]
 name = "capto"
-version = "0.10.1"
+version = "0.10.2"
 edition = "2021"
 description = "Capto : capture d'écran façon Screenpresso, en Rust + egui"
 license = "MIT"

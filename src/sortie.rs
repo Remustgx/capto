@@ -154,6 +154,90 @@ pub fn ouvrir(chemin: &Path) {
         .spawn();
 }
 
+/// Caméras et micros vus par DirectShow (Windows) : (vidéo, audio).
+/// shortcut: liste lue une fois par lancement ; une caméra branchée ensuite demande de relancer Capto.
+#[cfg(windows)]
+static DSHOW: std::sync::OnceLock<(Vec<String>, Vec<String>)> = std::sync::OnceLock::new();
+
+/// La liste DirectShow (bloquant la première fois : ffmpeg met ~1 s).
+#[cfg(windows)]
+pub fn dshow() -> &'static (Vec<String>, Vec<String>) {
+    DSHOW.get_or_init(|| {
+        commande("ffmpeg")
+            .args(["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .map(|s| lire_dshow(&String::from_utf8_lossy(&s.stderr)))
+            .unwrap_or_default()
+    })
+}
+
+/// La liste DirectShow si elle est déjà lue (pour l'interface, sans attendre).
+#[cfg(windows)]
+pub fn dshow_pret() -> Option<&'static (Vec<String>, Vec<String>)> {
+    DSHOW.get()
+}
+
+/// Lit la sortie de `ffmpeg -list_devices true -f dshow` (ancien et nouveau format).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn lire_dshow(texte: &str) -> (Vec<String>, Vec<String>) {
+    let (mut video, mut audio) = (Vec::new(), Vec::new());
+    let mut section_audio = false;
+    for ligne in texte.lines() {
+        if ligne.contains("DirectShow video devices") {
+            section_audio = false;
+            continue;
+        }
+        if ligne.contains("DirectShow audio devices") {
+            section_audio = true;
+            continue;
+        }
+        if ligne.contains("Alternative name") {
+            continue;
+        }
+        let Some(debut) = ligne.find('"') else { continue };
+        let Some(longueur) = ligne[debut + 1..].find('"') else { continue };
+        let nom = ligne[debut + 1..debut + 1 + longueur].to_string();
+        let genre = &ligne[debut + 2 + longueur..];
+        // Nouveau format : « "Nom" (video) » ; ancien : rangé par section.
+        let (v, a) = if genre.contains('(') {
+            (genre.contains("video"), genre.contains("audio"))
+        } else {
+            (!section_audio, section_audio)
+        };
+        if v {
+            video.push(nom.clone());
+        }
+        if a {
+            audio.push(nom);
+        }
+    }
+    (video, audio)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lire_dshow;
+
+    #[test]
+    fn liste_dshow_deux_formats() {
+        let nouveau = r#"[dshow @ 0] "Integrated Camera" (video)
+[dshow @ 0]   Alternative name "@device_pnp_\\?\usb#vid"
+[dshow @ 0] "Microphone (Realtek(R) Audio)" (audio)
+[dshow @ 0] "OBS Virtual" (none)"#;
+        assert_eq!(
+            lire_dshow(nouveau),
+            (vec!["Integrated Camera".into()], vec!["Microphone (Realtek(R) Audio)".into()])
+        );
+        let ancien = r#"[dshow @ 0] DirectShow video devices (some may be both video and audio devices)
+[dshow @ 0]  "USB Cam"
+[dshow @ 0]     Alternative name "@device"
+[dshow @ 0] DirectShow audio devices
+[dshow @ 0]  "Micro USB""#;
+        assert_eq!(lire_dshow(ancien), (vec!["USB Cam".into()], vec!["Micro USB".into()]));
+    }
+}
+
 /// Ouvre une adresse web dans le navigateur par défaut.
 pub fn ouvrir_lien(url: &str) {
     // explorer.exe ouvre « Documents » quand l'adresse contient « ? » ou « & ».

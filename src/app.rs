@@ -645,15 +645,19 @@ impl App {
         };
 
         // Bulle webcam : posée en bas à gauche de la zone filmée.
-        if self.webcam.actif && cfg!(target_os = "linux") {
+        if self.webcam.actif {
             if self.bulle.is_none() {
                 self.ouvrir_bulle(ctx);
             }
             if let (Some(b), Some([x, y, _, h])) = (self.bulle.as_mut(), zone) {
                 let cote = b.taille() as f32;
+                // Windows : la zone part du coin de l'écran filmé.
+                let (ox, oy) = capture::ecran()
+                    .filter(|_| cfg!(windows))
+                    .map_or((0, 0), |e| (e.x, e.y));
                 b.placer(
-                    x as f32 / ppp + 24.0,
-                    (y + h) as f32 / ppp - cote / ppp - 24.0,
+                    (ox + x as i32) as f32 / ppp + 24.0,
+                    (oy + (y + h) as i32) as f32 / ppp - cote / ppp - 24.0,
                 );
             }
         }
@@ -1623,7 +1627,7 @@ impl App {
                         {
                             arreter = true;
                         }
-                        if video::PAUSE_POSSIBLE && !preparation && compte.is_none() {
+                        if !preparation && compte.is_none() {
                             let (icone, texte) = if en_pause {
                                 (Icone::Lire, t!("Reprendre", "Resume"))
                             } else {

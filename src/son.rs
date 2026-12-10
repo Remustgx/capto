@@ -144,30 +144,37 @@ pub fn tester_declencheur() -> Result<String, String> {
     ))
 }
 
+/// Arguments ffmpeg pour lire le micro par défaut.
+pub fn entree_micro() -> Result<Vec<String>, String> {
+    #[cfg(windows)]
+    {
+        // shortcut: premier micro de la liste (DirectShow n'a pas de « par défaut ») ; à rendre réglable si besoin.
+        let nom = crate::sortie::dshow()
+            .1
+            .first()
+            .ok_or_else(|| t!("Aucun micro trouvé", "No microphone found").to_string())?;
+        Ok(vec![
+            "-f".into(),
+            "dshow".into(),
+            "-audio_buffer_size".into(),
+            "50".into(),
+            "-i".into(),
+            format!("audio={nom}"),
+        ])
+    }
+    #[cfg(not(windows))]
+    Ok(["-f", "pulse", "-i", "default"].map(String::from).to_vec())
+}
+
 /// Test du micro (bloquant, ~6 s) : enregistre 3 secondes, mesure le
 /// niveau, puis fait réécouter.
 pub fn tester_micro() -> Result<String, String> {
-    if cfg!(windows) {
-        return Err(t!(
-            "Le test du micro arrive bientôt sous Windows.",
-            "Microphone test is coming soon on Windows."
-        )
-        .to_string());
-    }
     let f = dossier()?.join("test-micro.wav");
     let _ = std::fs::remove_file(&f);
     let sortie = crate::sortie::commande("ffmpeg")
-        .args([
-            "-y",
-            "-loglevel",
-            "error",
-            "-f",
-            "pulse",
-            "-i",
-            "default",
-            "-t",
-            "3",
-        ])
+        .args(["-y", "-loglevel", "error"])
+        .args(entree_micro()?)
+        .args(["-t", "3"])
         .args([
             "-ac",
             "1",

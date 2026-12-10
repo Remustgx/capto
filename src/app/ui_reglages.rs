@@ -158,7 +158,7 @@ impl App {
                         if let Some(m) = &self.message_son {
                             ui.label(theme::discret(m.as_str()));
                         }
-                        if cfg!(target_os = "linux") {
+                        {
                             ui.add_space(4.0);
                             ui.label(RichText::new("Webcam").strong());
                             let w = &mut self.webcam;
@@ -167,6 +167,12 @@ impl App {
                                 ui.horizontal(|ui| {
                                     ui.label(t!("Caméra", "Camera"));
                                     let appareils = webcam::appareils();
+                                    // Choix absent (autre ordinateur, caméra débranchée) : la première.
+                                    if !appareils.contains(&w.appareil) {
+                                        if let Some(a) = appareils.first() {
+                                            w.appareil = a.clone();
+                                        }
+                                    }
                                     egui::ComboBox::from_id_salt("webcam-appareil")
                                         .width(130.0)
                                         .selected_text(w.appareil.as_str())

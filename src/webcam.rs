@@ -2,7 +2,8 @@
 //! montre la caméra. Elle est à l'écran, donc elle apparaît naturellement
 //! dans l'enregistrement (et suit les pauses). On peut la déplacer.
 //!
-//! Les images viennent de ffmpeg (v4l2 → RGBA brut), lues dans un fil à part.
+//! Les images viennent de ffmpeg (v4l2 sous Linux, DirectShow sous Windows
+//! → RGBA brut), lues dans un fil à part.
 
 use eframe::egui;
 use std::process::{Child, Stdio};
@@ -11,6 +12,7 @@ use std::sync::{Arc, Mutex};
 pub const ID: &str = "capto-webcam";
 
 /// Les caméras présentes (/dev/video*), triées.
+#[cfg(not(windows))]
 pub fn appareils() -> Vec<String> {
     let mut liste: Vec<String> = std::fs::read_dir("/dev")
         .map(|l| {
@@ -22,6 +24,23 @@ pub fn appareils() -> Vec<String> {
         .unwrap_or_default();
     liste.sort();
     liste
+}
+
+/// Les caméras vues par DirectShow. La première fois, la liste se lit en
+/// arrière-plan (ffmpeg met ~1 s) : vide en attendant.
+#[cfg(windows)]
+pub fn appareils() -> Vec<String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static LANCEE: AtomicBool = AtomicBool::new(false);
+    if let Some(l) = crate::sortie::dshow_pret() {
+        return l.0.clone();
+    }
+    if !LANCEE.swap(true, Ordering::Relaxed) {
+        std::thread::spawn(|| {
+            crate::sortie::dshow();
+        });
+    }
+    Vec::new()
 }
 
 pub struct Bulle {
@@ -44,30 +63,38 @@ impl Bulle {
         miroir: bool,
         ctx: &egui::Context,
     ) -> Result<Self, String> {
-        // Seulement une vraie caméra (/dev/videoN) : le réglage vient d'un
-        // fichier, on ne passe rien d'autre à ffmpeg.
-        let valide = appareil
-            .strip_prefix("/dev/video")
-            .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
-        if !valide {
-            return Err(tf!("caméra « {appareil} » non valide", "invalid camera “{appareil}”"));
-        }
+        // Seulement une vraie caméra : le réglage vient d'un fichier, on ne
+        // passe rien d'autre à ffmpeg.
+        #[cfg(not(windows))]
+        let entree = {
+            let valide = appareil
+                .strip_prefix("/dev/video")
+                .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+            if !valide {
+                return Err(tf!("caméra « {appareil} » non valide", "invalid camera “{appareil}”"));
+            }
+            ["-f".to_string(), "v4l2".to_string(), "-i".to_string(), appareil.to_string()]
+        };
+        #[cfg(windows)]
+        let entree = {
+            // Celle choisie si elle existe, sinon la première.
+            let liste = &crate::sortie::dshow().0;
+            let nom = liste
+                .iter()
+                .find(|a| *a == appareil)
+                .or(liste.first())
+                .ok_or_else(|| t!("Aucune caméra trouvée", "No camera found").to_string())?;
+            ["-f".to_string(), "dshow".to_string(), "-i".to_string(), format!("video={nom}")]
+        };
         let taille = taille.clamp(120, 480) / 2 * 2;
         let mut filtre = format!("crop='min(iw,ih)':'min(iw,ih)',scale={taille}:{taille},fps=30");
         if miroir {
             filtre.push_str(",hflip");
         }
         let mut ffmpeg = crate::sortie::commande("ffmpeg")
-            .args([
-                "-loglevel",
-                "error",
-                "-f",
-                "v4l2",
-                "-i",
-                appareil,
-                "-vf",
-                &filtre,
-            ])
+            .args(["-loglevel", "error"])
+            .args(&entree)
+            .args(["-vf", &filtre])
             .args(["-pix_fmt", "rgba", "-f", "rawvideo", "-"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

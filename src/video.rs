@@ -31,7 +31,6 @@ enum Message {
 /// Réglages d'un enregistrement.
 #[derive(Clone, Debug)]
 pub struct Reglages {
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // lu seulement par l'enregistrement Linux
     pub micro: bool,
     /// Qualité x264 (18 = haute, 23 = normale, 28 = légère).
     pub crf: u32,
@@ -54,9 +53,6 @@ pub enum Etat {
     Preparation,
     Enregistre,
 }
-
-/// La pause est possible (sous Windows, ffmpeg filme d'un seul tenant).
-pub const PAUSE_POSSIBLE: bool = cfg!(target_os = "linux");
 
 pub struct Enregistrement {
     debut: Instant,
@@ -272,6 +268,7 @@ fn args_encodage(
 }
 
 /// Attend la demande d'arrêt (ou la fin inattendue du processus surveillé).
+#[cfg(target_os = "linux")]
 fn attendre_arret(arret: &Receiver<()>, surveille: &mut Child) {
     loop {
         match arret.recv_timeout(Duration::from_millis(200)) {
@@ -754,31 +751,21 @@ fn enregistrer(
 ) -> Result<PathBuf, String> {
     use std::io::Write;
 
-    // Pas de pause en cours de route ici : on attend juste la fin du
-    // compte à rebours avant de lancer ffmpeg.
     let _ = messages.send(Message::Demarre);
     ctx.request_repaint_of(egui::ViewportId::ROOT);
-    while pause.load(Ordering::Relaxed) {
-        match arret.recv_timeout(Duration::from_millis(50)) {
-            Ok(()) | Err(RecvTimeoutError::Disconnected) => {
-                return Err(t!("Enregistrement annulé", "Recording cancelled").to_string())
-            }
-            Err(RecvTimeoutError::Timeout) => {}
-        }
-    }
 
-    let (journal_ffmpeg, erreurs_ffmpeg) = journal("ffmpeg.log");
-    let mut args: Vec<String> = ["-y", "-loglevel", "error", "-f", "gdigrab"]
+    // Entrées : l'écran (0), le micro (1), le filigrane (dernier).
+    let mut entrees: Vec<String> = ["-f", "gdigrab", "-thread_queue_size", "512"]
         .map(String::from)
         .to_vec();
-    args.extend(["-framerate".to_string(), r.ips.to_string()]);
+    entrees.extend(["-framerate".to_string(), r.ips.to_string()]);
     // Sans zone : l'écran capturé ; les coordonnées partent de son coin.
     let ecran = crate::capture::ecran();
     let zone = zone.or(ecran.map(|e| [0, 0, e.w, e.h]));
     if let Some([x, y, w, h]) = zone {
         let (x, y) = ecran.map_or((x as i32, y as i32), |e| (e.x + x as i32, e.y + y as i32));
         let (w, h) = ((w / 2 * 2).max(2), (h / 2 * 2).max(2));
-        args.extend([
+        entrees.extend([
             "-offset_x".to_string(),
             x.to_string(),
             "-offset_y".to_string(),
@@ -787,27 +774,106 @@ fn enregistrer(
             format!("{w}x{h}"),
         ]);
     }
-    args.extend(["-i", "desktop"].map(String::from));
-    // (Le micro sous Windows demande le nom exact du périphérique : plus tard.)
-    let index_filigrane = r.filigrane.as_ref().map(|_| 1);
-    args.extend(entree_filigrane(&r));
-    args.extend(args_encodage(None, &r, false, index_filigrane, sortie));
-
-    let mut ffmpeg = crate::sortie::commande("ffmpeg")
-        .args(&args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(erreurs_ffmpeg)
-        .spawn()
-        .map_err(|e| tf!("ffmpeg introuvable ({e})", "ffmpeg not found ({e})"))?;
-
-    attendre_arret(arret, &mut ffmpeg);
-    // « q » demande à ffmpeg de s'arrêter proprement.
-    if let Some(entree) = ffmpeg.stdin.as_mut() {
-        let _ = entree.write_all(b"q");
+    entrees.extend(["-i", "desktop"].map(String::from));
+    if r.micro {
+        entrees.extend(["-thread_queue_size".to_string(), "512".to_string()]);
+        entrees.extend(crate::son::entree_micro()?);
     }
-    let ffmpeg_ok = attendre_fin(&mut ffmpeg, DELAI_FFMPEG);
-    verifier_resultat(ffmpeg_ok, sortie, &journal_ffmpeg, None)
+    let index_filigrane = r.filigrane.as_ref().map(|_| 1 + usize::from(r.micro));
+    entrees.extend(entree_filigrane(&r));
+
+    // La pause coupe l'enregistrement en morceaux, recollés à la fin.
+    let (journal_ffmpeg, _) = journal("ffmpeg.log");
+    let mut morceaux: Vec<PathBuf> = Vec::new();
+    'morceaux: loop {
+        // Attendre la fin de la pause (compte à rebours compris).
+        while pause.load(Ordering::Relaxed) {
+            match arret.recv_timeout(Duration::from_millis(50)) {
+                Ok(()) | Err(RecvTimeoutError::Disconnected) => break 'morceaux,
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+        }
+        let morceau = sortie.with_extension(format!("morceau{}.mp4", morceaux.len()));
+        let (_, erreurs_ffmpeg) = journal("ffmpeg.log");
+        let mut args: Vec<String> = ["-y", "-loglevel", "error"].map(String::from).to_vec();
+        args.extend(entrees.iter().cloned());
+        args.extend(args_encodage(None, &r, r.micro, index_filigrane, &morceau));
+        let mut ffmpeg = crate::sortie::commande("ffmpeg")
+            .args(&args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(erreurs_ffmpeg)
+            .spawn()
+            .map_err(|e| tf!("ffmpeg introuvable ({e})", "ffmpeg not found ({e})"))?;
+
+        // Jusqu'à l'arrêt, la pause, ou la fin inattendue de ffmpeg.
+        let fini = loop {
+            match arret.recv_timeout(Duration::from_millis(100)) {
+                Ok(()) | Err(RecvTimeoutError::Disconnected) => break true,
+                Err(RecvTimeoutError::Timeout) => {
+                    if pause.load(Ordering::Relaxed) {
+                        break false;
+                    }
+                    if let Ok(Some(_)) = ffmpeg.try_wait() {
+                        break true;
+                    }
+                }
+            }
+        };
+        // « q » demande à ffmpeg de s'arrêter proprement.
+        if let Some(entree) = ffmpeg.stdin.as_mut() {
+            let _ = entree.write_all(b"q");
+        }
+        let ok = attendre_fin(&mut ffmpeg, DELAI_FFMPEG);
+        let taille = std::fs::metadata(&morceau).map(|m| m.len()).unwrap_or(0);
+        if !ok || taille == 0 {
+            let _ = std::fs::remove_file(&morceau);
+            if morceaux.is_empty() {
+                return verifier_resultat(false, sortie, &journal_ffmpeg, None);
+            }
+            break; // on garde ce qui a déjà été filmé
+        }
+        morceaux.push(morceau);
+        if fini {
+            break;
+        }
+    }
+
+    let resultat = match morceaux.as_slice() {
+        [] => Err(t!("Enregistrement annulé", "Recording cancelled").to_string()),
+        [seul] => std::fs::rename(seul, sortie)
+            .map(|_| sortie.to_path_buf())
+            .map_err(|e| e.to_string()),
+        plusieurs => recoller(plusieurs, sortie, &journal_ffmpeg),
+    };
+    for m in &morceaux {
+        let _ = std::fs::remove_file(m);
+    }
+    resultat
+}
+
+/// Recolle les morceaux (mêmes réglages) sans réencoder.
+#[cfg(not(target_os = "linux"))]
+fn recoller(morceaux: &[PathBuf], sortie: &Path, journal_ffmpeg: &Path) -> Result<PathBuf, String> {
+    let liste = sortie.with_extension("liste.txt");
+    let texte: String = morceaux
+        .iter()
+        .map(|m| format!("file '{}'\n", m.display().to_string().replace('\'', "'\\''")))
+        .collect();
+    std::fs::write(&liste, texte).map_err(|e| e.to_string())?;
+    let (_, erreurs) = journal("ffmpeg.log");
+    let ok = crate::sortie::commande("ffmpeg")
+        .args(["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i"])
+        .arg(&liste)
+        .args(["-c", "copy", "-movflags", "+faststart"])
+        .arg(sortie)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(erreurs)
+        .status()
+        .is_ok_and(|s| s.success());
+    let _ = std::fs::remove_file(&liste);
+    verifier_resultat(ok, sortie, journal_ffmpeg, None)
 }
 
 // ───────────────────────── Bibliothèque de vidéos ─────────────────────────
