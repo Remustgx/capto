@@ -239,16 +239,16 @@ impl App {
                                 .small_button(t!("Oublier l'écran mémorisé", "Forget saved screen"))
                                 .on_hover_text(
                                     t!(
-                                    "GNOME redemandera quel écran partager au prochain enregistrement",
-                                    "GNOME will ask again which screen to share next time you record",
+                                    "Le choix de l'écran à partager sera redemandé au prochain enregistrement",
+                                    "You'll be asked again which screen to share next time you record",
                                 ),
                                 )
                                 .clicked()
                         {
                             self.statut = if video::oublier_ecran() {
                                 t!(
-                                    "Écran oublié : GNOME redemandera au prochain enregistrement.",
-                                    "Screen forgotten: GNOME will ask again next time you record.",
+                                    "Écran oublié : il sera redemandé au prochain enregistrement.",
+                                    "Screen forgotten: you'll be asked again next time you record.",
                                 )
                                 .to_string()
                             } else {
@@ -311,7 +311,7 @@ impl App {
                             }
                         });
                         let besoin_peripheriques = o.touches || o.roulette;
-                        if let Some(etat) = self.etat_effets {
+                        if let Some(etat) = self.etat_effets.filter(|_| cfg!(target_os = "linux")) {
                             let vert = theme::VERT;
                             let orange = theme::accent_clair();
                             match etat.extension {
@@ -386,7 +386,7 @@ impl App {
                                 }
                             }
                         }
-                        if let Some(etat) = self.etat_effets {
+                        if let Some(etat) = self.etat_effets.filter(|_| cfg!(target_os = "linux")) {
                             if etat.peripheriques {
                                 ui.horizontal(|ui| {
                                     ui.label(
@@ -418,7 +418,7 @@ impl App {
                             {
                                 tester_effets = true;
                             }
-                            if ui.small_button(t!("Vérifier l'état", "Check status")).clicked() {
+                            if cfg!(target_os = "linux") && ui.small_button(t!("Vérifier l'état", "Check status")).clicked() {
                                 verifier_effets = true;
                             }
                         });
@@ -526,7 +526,7 @@ impl App {
                             ui.label(RichText::new(t!("Démarrage", "Startup")).strong());
                             let mut demarrage = self.demarrage;
                             if ui
-                                .checkbox(&mut demarrage, tf!("Lancer {NOM} avec Ubuntu (en widget)", "Start {NOM} with Ubuntu (as a widget)"))
+                                .checkbox(&mut demarrage, tf!("Lancer {NOM} au démarrage de l'ordinateur", "Start {NOM} when the computer starts"))
                                 .changed()
                             {
                                 changer_demarrage = Some(demarrage);
@@ -566,8 +566,8 @@ impl App {
                                         )
                                         .on_hover_text(
                                             t!(
-                                            "Autre touche, au format GNOME : <Ctrl>, <Shift>, <Alt>, <Super> puis la touche",
-                                            "Other key, in GNOME format: <Ctrl>, <Shift>, <Alt>, <Super> then the key",
+                                            "Autre touche : <Ctrl>, <Shift>, <Alt>, <Super> puis la touche",
+                                            "Other key: <Ctrl>, <Shift>, <Alt>, <Super> then the key",
                                         ),
                                         );
                                     });

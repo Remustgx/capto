@@ -9,7 +9,7 @@
 //!     le clavier et la roulette, envoyés à l'extension par D-Bus.
 
 use crate::theme::Accent;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Version de l'extension livrée avec ce Capto (voir `Version()` dans extension.js).
 const VERSION_EXTENSION: &str = "2";
@@ -38,7 +38,6 @@ impl TailleEffets {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub fn echelle(self) -> f64 {
         match self {
             TailleEffets::Petite => 0.75,
@@ -135,8 +134,200 @@ pub struct Etat {
 
 pub use imp::{
     autoriser_peripheriques, etat, installer_extension, mettre_a_jour_en_arriere_plan,
-    retirer_autorisation, Session,
+    retirer_autorisation, superposition, Session,
 };
+
+// ─────────────── Clavier (commun à Linux et Windows) ───────────────
+
+/// Compose ce qu'on affiche : les lettres s'accumulent en mots,
+/// les raccourcis s'affichent « Ctrl + Maj + S ».
+struct Clavier {
+    ctrl: bool,
+    maj: bool,
+    alt: bool,
+    altgr: bool,
+    super_: bool,
+    texte: String,
+    dernier: Instant,
+    en_mot: bool,
+    texte_tape: bool,
+}
+
+impl Default for Clavier {
+    fn default() -> Self {
+        Self {
+            ctrl: false,
+            maj: false,
+            alt: false,
+            altgr: false,
+            super_: false,
+            texte: String::new(),
+            dernier: Instant::now(),
+            en_mot: false,
+            texte_tape: false,
+        }
+    }
+}
+
+impl Clavier {
+    /// `nom` = « KEY_A »… ; `valeur` = 1 appui, 0 relâche, 2 répétition.
+    fn evenement(&mut self, nom: &str, valeur: i32) -> Option<String> {
+        let appui = valeur != 0;
+        match nom {
+            "KEY_LEFTCTRL" | "KEY_RIGHTCTRL" => self.ctrl = appui,
+            "KEY_LEFTSHIFT" | "KEY_RIGHTSHIFT" => self.maj = appui,
+            "KEY_LEFTALT" => self.alt = appui,
+            "KEY_RIGHTALT" => self.altgr = appui,
+            "KEY_LEFTMETA" | "KEY_RIGHTMETA" => self.super_ = appui,
+            _ => {}
+        }
+        if valeur != 1 || nom.starts_with("BTN_") {
+            return None;
+        }
+        if matches!(
+            nom,
+            "KEY_LEFTCTRL"
+                | "KEY_RIGHTCTRL"
+                | "KEY_LEFTSHIFT"
+                | "KEY_RIGHTSHIFT"
+                | "KEY_LEFTALT"
+                | "KEY_RIGHTALT"
+                | "KEY_LEFTMETA"
+                | "KEY_RIGHTMETA"
+        ) {
+            return None;
+        }
+
+        let caractere = caractere(nom, self.maj);
+        let combinaison = self.ctrl || self.alt || self.altgr || self.super_;
+
+        // Mode discret (par défaut) : ce qui s'écrit — lettres, chiffres,
+        // AltGr+… (@, €…), retour arrière — ne s'affiche pas. Seuls les
+        // raccourcis (Ctrl, Alt, Super) et les touches spéciales restent.
+        if !self.texte_tape {
+            let raccourci = self.ctrl || self.alt || self.super_;
+            let ecriture = caractere.is_some() || nom == "KEY_BACKSPACE";
+            if !raccourci && (ecriture || self.altgr) {
+                return None;
+            }
+        }
+
+        // Une lettre, un chiffre, une espace : on construit un mot.
+        if let (Some(c), false) = (caractere, combinaison) {
+            if !self.en_mot || self.dernier.elapsed() > Duration::from_millis(1500) {
+                self.texte.clear();
+            }
+            self.texte.push(c);
+            let n = self.texte.chars().count();
+            if n > 28 {
+                self.texte = self.texte.chars().skip(n - 28).collect();
+            }
+            self.en_mot = true;
+            self.dernier = Instant::now();
+            let affiche = if self.texte.trim().is_empty() {
+                "␣".to_string()
+            } else {
+                self.texte.clone()
+            };
+            return Some(affiche);
+        }
+
+        // Retour arrière pendant un mot : on efface.
+        if nom == "KEY_BACKSPACE" && !combinaison && self.en_mot && !self.texte.is_empty() {
+            self.texte.pop();
+            self.dernier = Instant::now();
+            return Some(if self.texte.is_empty() {
+                "⌫".to_string()
+            } else {
+                self.texte.clone()
+            });
+        }
+
+        // Sinon : touche spéciale ou raccourci.
+        self.en_mot = false;
+        self.texte.clear();
+        let mut parties: Vec<String> = Vec::new();
+        if self.ctrl {
+            parties.push("Ctrl".into());
+        }
+        if self.alt {
+            parties.push("Alt".into());
+        }
+        if self.altgr {
+            parties.push("AltGr".into());
+        }
+        if self.super_ {
+            parties.push(if cfg!(windows) { "Win" } else { "Super" }.into());
+        }
+        if self.maj {
+            parties.push(t!("Maj", "Shift").into());
+        }
+        parties.push(nom_touche(nom));
+        Some(parties.join(" + "))
+    }
+}
+
+/// Le caractère d'une touche « imprimable » (disposition QWERTY).
+fn caractere(nom: &str, maj: bool) -> Option<char> {
+    let reste = nom.strip_prefix("KEY_")?;
+    if reste.len() == 1 {
+        let c = reste.chars().next()?;
+        if c.is_ascii_alphabetic() {
+            return Some(if maj { c } else { c.to_ascii_lowercase() });
+        }
+        if c.is_ascii_digit() {
+            return Some(c);
+        }
+    }
+    match reste {
+        "SPACE" => Some(' '),
+        "DOT" => Some('.'),
+        "COMMA" => Some(','),
+        "MINUS" => Some('-'),
+        "SLASH" => Some('/'),
+        "SEMICOLON" => Some(';'),
+        "APOSTROPHE" => Some('\''),
+        "EQUAL" => Some('='),
+        _ => None,
+    }
+}
+
+/// Nom lisible d'une touche (pour les raccourcis et touches spéciales).
+fn nom_touche(nom: &str) -> String {
+    let reste = nom.strip_prefix("KEY_").unwrap_or(nom);
+    let special = match reste {
+        "ENTER" | "KPENTER" => t!("⏎ Entrée", "⏎ Enter"),
+        "BACKSPACE" => "⌫",
+        "TAB" => "⇥ Tab",
+        "ESC" => t!("Échap", "Esc"),
+        "DELETE" => t!("Suppr", "Del"),
+        "INSERT" => t!("Inser", "Ins"),
+        "LEFT" => "←",
+        "RIGHT" => "→",
+        "UP" => "↑",
+        "DOWN" => "↓",
+        "HOME" => t!("Début", "Home"),
+        "END" => t!("Fin", "End"),
+        "PAGEUP" => "Pg ↑",
+        "PAGEDOWN" => "Pg ↓",
+        "SPACE" => t!("Espace", "Space"),
+        "SYSRQ" | "PRINT" => t!("Impr. écran", "PrtSc"),
+        "CAPSLOCK" => t!("Verr. Maj", "Caps Lock"),
+        _ => "",
+    };
+    if !special.is_empty() {
+        return special.to_string();
+    }
+    if reste.len() == 1 {
+        return reste.to_string();
+    }
+    // F1…F12 et le reste : tel quel, joliment.
+    let mut chars = reste.chars();
+    match chars.next() {
+        Some(premier) => premier.to_string() + &chars.as_str().to_lowercase(),
+        None => String::new(),
+    }
+}
 
 // ───────────────────────── Linux ─────────────────────────
 
@@ -455,6 +646,9 @@ mod imp {
         }
     }
 
+    /// Linux : c'est l'extension GNOME qui dessine.
+    pub fn superposition(_ctx: &eframe::egui::Context) {}
+
     impl Drop for Session {
         fn drop(&mut self) {
             self.arret.store(true, Ordering::Relaxed);
@@ -562,201 +756,401 @@ mod imp {
             }
         }
     }
+}
 
-    /// Compose ce qu'on affiche : les lettres s'accumulent en mots,
-    /// les raccourcis s'affichent « Ctrl + Maj + S ».
-    struct Clavier {
-        ctrl: bool,
-        maj: bool,
-        alt: bool,
-        altgr: bool,
-        super_: bool,
-        texte: String,
-        dernier: Instant,
-        en_mot: bool,
-        texte_tape: bool,
+// ───────────────────────── Windows ─────────────────────────
+//
+// Souris et clavier : « hooks » bas niveau de Windows (aucun droit spécial).
+// Dessin : une fenêtre transparente, traversée par la souris, posée sur
+// l'écran filmé ; ffmpeg la filme avec le reste.
+
+#[cfg(target_os = "windows")]
+mod imp {
+    use super::*;
+    use eframe::egui::{self, pos2, vec2, Color32, Stroke};
+    use std::collections::{HashSet, VecDeque};
+    use std::sync::Mutex;
+
+    #[repr(C)]
+    struct Point {
+        x: i32,
+        y: i32,
+    }
+    #[repr(C)]
+    struct InfoSouris {
+        pt: Point,
+        donnee: u32,
+        drapeaux: u32,
+        temps: u32,
+        extra: usize,
+    }
+    #[repr(C)]
+    struct InfoTouche {
+        vk: u32,
+        scan: u32,
+        drapeaux: u32,
+        temps: u32,
+        extra: usize,
+    }
+    #[repr(C)]
+    struct Msg {
+        hwnd: isize,
+        message: u32,
+        wparam: usize,
+        lparam: isize,
+        temps: u32,
+        pt: Point,
+        prive: u32,
+    }
+    type Procedure = unsafe extern "system" fn(i32, usize, isize) -> isize;
+    #[link(name = "user32")]
+    extern "system" {
+        fn SetWindowsHookExW(id: i32, p: Procedure, module: isize, fil: u32) -> isize;
+        fn UnhookWindowsHookEx(h: isize) -> i32;
+        fn CallNextHookEx(h: isize, code: i32, w: usize, l: isize) -> isize;
+        fn GetMessageW(m: *mut Msg, hwnd: isize, min: u32, max: u32) -> i32;
+        fn PostThreadMessageW(fil: u32, message: u32, w: usize, l: isize) -> i32;
+        fn GetCursorPos(p: *mut Point) -> i32;
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentThreadId() -> u32;
+        fn GetModuleHandleW(nom: *const u16) -> isize;
     }
 
-    impl Default for Clavier {
-        fn default() -> Self {
-            Self {
-                ctrl: false,
-                maj: false,
-                alt: false,
-                altgr: false,
-                super_: false,
-                texte: String::new(),
-                dernier: Instant::now(),
-                en_mot: false,
-                texte_tape: false,
-            }
+    /// Ce qui est à dessiner, rempli par les hooks, lu à chaque image.
+    struct Vue {
+        o: OptionsEffets,
+        souris: (i32, i32),
+        traine: VecDeque<((i32, i32), Instant)>,
+        /// (position, bouton 0 gauche / 1 droit / 2 milieu, moment)
+        clics: Vec<((i32, i32), u8, Instant)>,
+        texte: Option<(String, Instant)>,
+        roulette: Option<(i32, Instant)>,
+        clavier: Clavier,
+        enfoncees: HashSet<u32>,
+        ctx: Option<egui::Context>,
+    }
+
+    static VUE: Mutex<Option<Vue>> = Mutex::new(None);
+
+    fn avec_vue(f: impl FnOnce(&mut Vue)) {
+        if let Some(v) = VUE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            f(v);
         }
     }
 
-    impl Clavier {
-        /// `nom` = « KEY_A »… ; `valeur` = 1 appui, 0 relâche, 2 répétition.
-        fn evenement(&mut self, nom: &str, valeur: i32) -> Option<String> {
-            let appui = valeur != 0;
-            match nom {
-                "KEY_LEFTCTRL" | "KEY_RIGHTCTRL" => self.ctrl = appui,
-                "KEY_LEFTSHIFT" | "KEY_RIGHTSHIFT" => self.maj = appui,
-                "KEY_LEFTALT" => self.alt = appui,
-                "KEY_RIGHTALT" => self.altgr = appui,
-                "KEY_LEFTMETA" | "KEY_RIGHTMETA" => self.super_ = appui,
-                _ => {}
-            }
-            if valeur != 1 || nom.starts_with("BTN_") {
-                return None;
-            }
-            if matches!(
-                nom,
-                "KEY_LEFTCTRL"
-                    | "KEY_RIGHTCTRL"
-                    | "KEY_LEFTSHIFT"
-                    | "KEY_RIGHTSHIFT"
-                    | "KEY_LEFTALT"
-                    | "KEY_RIGHTALT"
-                    | "KEY_LEFTMETA"
-                    | "KEY_RIGHTMETA"
-            ) {
-                return None;
-            }
-
-            let caractere = caractere(nom, self.maj);
-            let combinaison = self.ctrl || self.alt || self.altgr || self.super_;
-
-            // Mode discret (par défaut) : ce qui s'écrit — lettres, chiffres,
-            // AltGr+… (@, €…), retour arrière — ne s'affiche pas. Seuls les
-            // raccourcis (Ctrl, Alt, Super) et les touches spéciales restent.
-            if !self.texte_tape {
-                let raccourci = self.ctrl || self.alt || self.super_;
-                let ecriture = caractere.is_some() || nom == "KEY_BACKSPACE";
-                if !raccourci && (ecriture || self.altgr) {
-                    return None;
-                }
-            }
-
-            // Une lettre, un chiffre, une espace : on construit un mot.
-            if let (Some(c), false) = (caractere, combinaison) {
-                if !self.en_mot || self.dernier.elapsed() > Duration::from_millis(1500) {
-                    self.texte.clear();
-                }
-                self.texte.push(c);
-                let n = self.texte.chars().count();
-                if n > 28 {
-                    self.texte = self.texte.chars().skip(n - 28).collect();
-                }
-                self.en_mot = true;
-                self.dernier = Instant::now();
-                let affiche = if self.texte.trim().is_empty() {
-                    "␣".to_string()
-                } else {
-                    self.texte.clone()
+    unsafe extern "system" fn hook_souris(code: i32, w: usize, l: isize) -> isize {
+        if code >= 0 {
+            let s = &*(l as *const InfoSouris);
+            let p = (s.pt.x, s.pt.y);
+            avec_vue(|v| {
+                let maintenant = Instant::now();
+                v.souris = p;
+                let bouton = match w as u32 {
+                    0x201 => Some(0),
+                    0x204 => Some(1),
+                    0x207 => Some(2),
+                    _ => None,
                 };
-                return Some(affiche);
-            }
+                let visible = match w as u32 {
+                    0x200 => {
+                        if v.o.comete {
+                            v.traine.push_back((p, maintenant));
+                        }
+                        v.o.halo || v.o.comete || v.o.projecteur
+                    }
+                    0x20A if v.o.roulette => {
+                        let cran = (s.donnee >> 16) as u16 as i16;
+                        v.roulette = Some((i32::from(cran).signum(), maintenant));
+                        true
+                    }
+                    _ if v.o.clics => bouton.is_some_and(|b| {
+                        v.clics.push((p, b, maintenant));
+                        true
+                    }),
+                    _ => false,
+                };
+                if visible {
+                    if let Some(c) = &v.ctx {
+                        c.request_repaint();
+                    }
+                }
+            });
+        }
+        CallNextHookEx(0, code, w, l)
+    }
 
-            // Retour arrière pendant un mot : on efface.
-            if nom == "KEY_BACKSPACE" && !combinaison && self.en_mot && !self.texte.is_empty() {
-                self.texte.pop();
-                self.dernier = Instant::now();
-                return Some(if self.texte.is_empty() {
-                    "⌫".to_string()
-                } else {
-                    self.texte.clone()
+    unsafe extern "system" fn hook_clavier(code: i32, w: usize, l: isize) -> isize {
+        if code >= 0 {
+            let k = &*(l as *const InfoTouche);
+            // AltGr : Windows ajoute un faux Ctrl gauche (scan 0x21D).
+            let faux_ctrl = k.vk == 0xA2 && k.scan == 0x21D;
+            if let (false, Some(nom)) = (faux_ctrl, nom_vk(k.vk)) {
+                let appui = matches!(w as u32, 0x100 | 0x104);
+                avec_vue(|v| {
+                    let valeur = if !appui {
+                        v.enfoncees.remove(&k.vk);
+                        0
+                    } else if v.enfoncees.insert(k.vk) {
+                        1
+                    } else {
+                        2
+                    };
+                    if let Some(t) = v.clavier.evenement(&nom, valeur) {
+                        v.texte = Some((t, Instant::now()));
+                        if let Some(c) = &v.ctx {
+                            c.request_repaint();
+                        }
+                    }
                 });
             }
-
-            // Sinon : touche spéciale ou raccourci.
-            self.en_mot = false;
-            self.texte.clear();
-            let mut parties: Vec<String> = Vec::new();
-            if self.ctrl {
-                parties.push("Ctrl".into());
-            }
-            if self.alt {
-                parties.push("Alt".into());
-            }
-            if self.altgr {
-                parties.push("AltGr".into());
-            }
-            if self.super_ {
-                parties.push("Super".into());
-            }
-            if self.maj {
-                parties.push(t!("Maj", "Shift").into());
-            }
-            parties.push(nom_touche(nom));
-            Some(parties.join(" + "))
         }
+        CallNextHookEx(0, code, w, l)
     }
 
-    /// Le caractère d'une touche « imprimable » (disposition QWERTY).
-    fn caractere(nom: &str, maj: bool) -> Option<char> {
-        let reste = nom.strip_prefix("KEY_")?;
-        if reste.len() == 1 {
-            let c = reste.chars().next()?;
-            if c.is_ascii_alphabetic() {
-                return Some(if maj { c } else { c.to_ascii_lowercase() });
-            }
-            if c.is_ascii_digit() {
-                return Some(c);
-            }
-        }
-        match reste {
-            "SPACE" => Some(' '),
-            "DOT" => Some('.'),
-            "COMMA" => Some(','),
-            "MINUS" => Some('-'),
-            "SLASH" => Some('/'),
-            "SEMICOLON" => Some(';'),
-            "APOSTROPHE" => Some('\''),
-            "EQUAL" => Some('='),
-            _ => None,
-        }
-    }
-
-    /// Nom lisible d'une touche (pour les raccourcis et touches spéciales).
-    fn nom_touche(nom: &str) -> String {
-        let reste = nom.strip_prefix("KEY_").unwrap_or(nom);
-        let special = match reste {
-            "ENTER" | "KPENTER" => t!("⏎ Entrée", "⏎ Enter"),
-            "BACKSPACE" => "⌫",
-            "TAB" => "⇥ Tab",
-            "ESC" => t!("Échap", "Esc"),
-            "DELETE" => t!("Suppr", "Del"),
-            "INSERT" => t!("Inser", "Ins"),
-            "LEFT" => "←",
-            "RIGHT" => "→",
-            "UP" => "↑",
-            "DOWN" => "↓",
-            "HOME" => t!("Début", "Home"),
-            "END" => t!("Fin", "End"),
-            "PAGEUP" => "Pg ↑",
-            "PAGEDOWN" => "Pg ↓",
-            "SPACE" => t!("Espace", "Space"),
-            "SYSRQ" | "PRINT" => t!("Impr. écran", "PrtSc"),
-            "CAPSLOCK" => t!("Verr. Maj", "Caps Lock"),
-            _ => "",
+    /// Code de touche Windows → nom façon Linux (« KEY_A »), que `Clavier` comprend.
+    fn nom_vk(vk: u32) -> Option<String> {
+        let nom = match vk {
+            0x30..=0x39 | 0x41..=0x5A => return Some(format!("KEY_{}", char::from(vk as u8))),
+            0x60..=0x69 => return Some(format!("KEY_{}", vk - 0x60)),
+            0x70..=0x7B => return Some(format!("KEY_F{}", vk - 0x6F)),
+            0x20 => "SPACE",
+            0x0D => "ENTER",
+            0x08 => "BACKSPACE",
+            0x09 => "TAB",
+            0x1B => "ESC",
+            0x2E => "DELETE",
+            0x2D => "INSERT",
+            0x25 => "LEFT",
+            0x26 => "UP",
+            0x27 => "RIGHT",
+            0x28 => "DOWN",
+            0x24 => "HOME",
+            0x23 => "END",
+            0x21 => "PAGEUP",
+            0x22 => "PAGEDOWN",
+            0x2C => "SYSRQ",
+            0x14 => "CAPSLOCK",
+            0xA0 => "LEFTSHIFT",
+            0xA1 => "RIGHTSHIFT",
+            0xA2 => "LEFTCTRL",
+            0xA3 => "RIGHTCTRL",
+            0xA4 => "LEFTALT",
+            0xA5 => "RIGHTALT",
+            0x5B => "LEFTMETA",
+            0x5C => "RIGHTMETA",
+            0xBA => "SEMICOLON",
+            0xBB => "EQUAL",
+            0xBC => "COMMA",
+            0xBD => "MINUS",
+            0xBE => "DOT",
+            0xBF => "SLASH",
+            0xDE => "APOSTROPHE",
+            _ => return None,
         };
-        if !special.is_empty() {
-            return special.to_string();
+        Some(format!("KEY_{nom}"))
+    }
+
+    pub fn etat() -> Etat {
+        Etat {
+            extension: EtatExtension::Indisponible,
+            peripheriques: true,
         }
-        if reste.len() == 1 {
-            return reste.to_string();
+    }
+
+    fn rien_a_faire() -> Result<String, String> {
+        Ok(t!("Rien à installer sous Windows.", "Nothing to install on Windows.").to_string())
+    }
+
+    pub fn installer_extension() -> Result<String, String> {
+        rien_a_faire()
+    }
+
+    pub fn autoriser_peripheriques() -> Result<String, String> {
+        rien_a_faire()
+    }
+
+    pub fn retirer_autorisation() -> Result<String, String> {
+        rien_a_faire()
+    }
+
+    pub fn mettre_a_jour_en_arriere_plan() {
+        let _ = VERSION_EXTENSION;
+    }
+
+    /// Les effets d'un enregistrement : actifs tant que la session vit.
+    pub struct Session {
+        fil: u32,
+    }
+
+    impl Session {
+        pub fn demarrer(o: OptionsEffets) -> Self {
+            let mut p = Point { x: 0, y: 0 };
+            unsafe { GetCursorPos(&mut p) };
+            *VUE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Vue {
+                o,
+                souris: (p.x, p.y),
+                traine: VecDeque::new(),
+                clics: Vec::new(),
+                texte: None,
+                roulette: None,
+                clavier: Clavier {
+                    texte_tape: o.texte_tape,
+                    ..Clavier::default()
+                },
+                enfoncees: HashSet::new(),
+                ctx: None,
+            });
+            let (envoi, reception) = std::sync::mpsc::channel();
+            // Les hooks bas niveau ont besoin d'un fil qui lit ses messages.
+            std::thread::spawn(move || unsafe {
+                let module = GetModuleHandleW(std::ptr::null());
+                let souris = SetWindowsHookExW(14, hook_souris, module, 0);
+                let clavier = if o.touches {
+                    SetWindowsHookExW(13, hook_clavier, module, 0)
+                } else {
+                    0
+                };
+                let _ = envoi.send(GetCurrentThreadId());
+                let mut m: Msg = std::mem::zeroed();
+                while GetMessageW(&mut m, 0, 0, 0) > 0 {}
+                for h in [souris, clavier] {
+                    if h != 0 {
+                        UnhookWindowsHookEx(h);
+                    }
+                }
+            });
+            Session {
+                fil: reception.recv().unwrap_or(0),
+            }
         }
-        // F1…F12 et le reste : tel quel, joliment.
-        let mut chars = reste.chars();
-        match chars.next() {
-            Some(premier) => premier.to_string() + &chars.as_str().to_lowercase(),
-            None => String::new(),
+    }
+
+    impl Drop for Session {
+        fn drop(&mut self) {
+            unsafe { PostThreadMessageW(self.fil, 0x0012, 0, 0) }; // WM_QUIT
+            *VUE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+    }
+
+    /// Dessine les effets en cours (à appeler à chaque image).
+    pub fn superposition(ctx: &egui::Context) {
+        let mut garde = VUE.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(v) = garde.as_mut() else { return };
+        if v.ctx.is_none() {
+            v.ctx = Some(ctx.clone());
+        }
+        let maintenant = Instant::now();
+        let age = |t: Instant| maintenant.duration_since(t).as_secs_f32();
+        v.traine.retain(|(_, t)| age(*t) < 0.35);
+        v.clics.retain(|(_, _, t)| age(*t) < 0.45);
+        if v.texte.as_ref().is_some_and(|(_, t)| age(*t) > 1.6) {
+            v.texte = None;
+        }
+        if v.roulette.is_some_and(|(_, t)| age(t) > 0.5) {
+            v.roulette = None;
+        }
+
+        let ecran = crate::capture::ecran();
+        let (ox, oy, f) = ecran.map_or((0, 0, ctx.pixels_per_point()), |e| (e.x, e.y, e.f));
+        let mut fenetre = egui::ViewportBuilder::default()
+            .with_title("Capto – effets")
+            .with_active(false) // ne pas voler le clavier à l'appli filmée
+            .with_fullscreen(true)
+            .with_decorations(false)
+            .with_transparent(true)
+            .with_mouse_passthrough(true)
+            .with_taskbar(false)
+            .with_window_level(egui::WindowLevel::AlwaysOnTop);
+        if let Some(e) = ecran {
+            fenetre = fenetre
+                .with_position([e.x as f32 / f, e.y as f32 / f])
+                .with_inner_size([e.w as f32 / f, e.h as f32 / f]);
+        }
+        let point = |(x, y): (i32, i32)| pos2((x - ox) as f32 / f, (y - oy) as f32 / f);
+        let e: f32 = v.o.taille.echelle() as f32;
+        let couleur = v.o.couleur.couleur();
+        let alpha = |c: Color32, a: f32| {
+            Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (a.clamp(0.0, 1.0) * 255.0) as u8)
+        };
+
+        ctx.show_viewport_immediate(
+            egui::ViewportId::from_hash_of("capto-effets"),
+            fenetre,
+            |ctx, _| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::none())
+                    .show(ctx, |ui| {
+                        let p = ui.painter();
+                        let tout = ctx.screen_rect();
+                        let curseur = point(v.souris);
+                        if v.o.projecteur {
+                            // Un anneau immense : tout s'assombrit sauf autour du curseur.
+                            let large = 6000.0;
+                            p.circle_stroke(
+                                curseur,
+                                110.0 * e + large / 2.0,
+                                Stroke::new(large, Color32::from_black_alpha(140)),
+                            );
+                        }
+                        let n = v.traine.len().max(1) as f32;
+                        for (i, (q, t)) in v.traine.iter().enumerate() {
+                            let force = (1.0 - age(*t) / 0.35) * (i as f32 + 1.0) / n;
+                            p.circle_filled(point(*q), (3.0 + 6.0 * force) * e, alpha(couleur, force * 0.8));
+                        }
+                        if v.o.halo {
+                            p.circle_filled(curseur, 26.0 * e, alpha(couleur, 0.25));
+                            p.circle_stroke(curseur, 26.0 * e, Stroke::new(2.0 * e, alpha(couleur, 0.7)));
+                        }
+                        for (q, bouton, t) in &v.clics {
+                            let x = age(*t) / 0.45;
+                            let c = match bouton {
+                                2 => Color32::WHITE,
+                                _ => couleur,
+                            };
+                            let r = (10.0 + 28.0 * x) * e;
+                            p.circle_stroke(point(*q), r, Stroke::new(3.0 * e, alpha(c, 1.0 - x)));
+                            if *bouton == 1 {
+                                // Clic droit : deux anneaux.
+                                p.circle_stroke(point(*q), r * 0.6, Stroke::new(2.0 * e, alpha(c, 1.0 - x)));
+                            }
+                        }
+                        if let Some((sens, t)) = v.roulette {
+                            let force = 1.0 - age(t) / 0.5;
+                            let c = curseur + vec2(28.0, -28.0) * e;
+                            let s = -(sens as f32) * 9.0 * e; // molette vers le haut = flèche vers le haut
+                            p.add(egui::Shape::convex_polygon(
+                                vec![c + vec2(0.0, s), c + vec2(-8.0 * e, -s * 0.2), c + vec2(8.0 * e, -s * 0.2)],
+                                alpha(couleur, force),
+                                Stroke::NONE,
+                            ));
+                        }
+                        if let Some((texte, t)) = &v.texte {
+                            let force = ((1.6 - age(*t)) / 0.3).min(1.0);
+                            let galet = p.layout_no_wrap(
+                                texte.clone(),
+                                egui::FontId::proportional(26.0 * e),
+                                alpha(Color32::WHITE, force),
+                            );
+                            let centre = tout.center_bottom() - vec2(0.0, 90.0 * e);
+                            let cadre = egui::Rect::from_center_size(centre, galet.size() + vec2(36.0, 20.0) * e);
+                            p.rect_filled(cadre, 12.0 * e, Color32::from_black_alpha((190.0 * force) as u8));
+                            p.galley(cadre.center() - galet.size() / 2.0, galet, Color32::WHITE);
+                        }
+                    });
+            },
+        );
+        let anime = !v.traine.is_empty() || !v.clics.is_empty() || v.texte.is_some() || v.roulette.is_some();
+        if anime {
+            ctx.request_repaint_after(std::time::Duration::from_millis(16));
         }
     }
 }
 
 // ───────────────────────── Autres systèmes ─────────────────────────
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 mod imp {
     use super::*;
 
@@ -794,6 +1188,8 @@ mod imp {
         )
         .to_string())
     }
+
+    pub fn superposition(_ctx: &eframe::egui::Context) {}
 
     pub struct Session;
 

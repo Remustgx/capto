@@ -544,8 +544,8 @@ impl App {
             Ok(r) => r,
             Err(TryRecvError::Empty) if Instant::now() > *limite => {
                 Err(t!(
-                    "La capture ne répond pas (GNOME occupé ?) : réessaie.",
-                    "Capture not responding (GNOME busy?): try again."
+                    "La capture ne répond pas : réessaie.",
+                    "Capture not responding: try again."
                 )
                 .to_string())
             }
@@ -2194,6 +2194,7 @@ impl eframe::App for App {
         self.afficher_editeur(ctx);
         self.afficher_fenetre(ctx);
         self.afficher_flash(ctx);
+        effets::superposition(ctx);
         self.afficher_compte(ctx);
         // (Pas de rappel régulier du premier plan : GNOME redessine la
         // fenêtre à chaque fois et le widget clignotait. On le redemande

@@ -14,7 +14,7 @@ use std::sync::Arc;
 /// shortcut: noms traduits au chargement, un changement de langue s'applique au prochain lancement.
 fn candidates() -> [(&'static str, &'static str, &'static str, &'static str); 9] {
     [
-        ("ubuntu", "Ubuntu", "Ubuntu", "segoeui.ttf"),
+        ("ubuntu", if cfg!(windows) { "Segoe UI" } else { "Ubuntu" }, "Ubuntu", "segoeui.ttf"),
         (
             "gras",
             t!("Gras", "Bold"),
