@@ -772,7 +772,11 @@ fn enregistrer(
         .map(String::from)
         .to_vec();
     args.extend(["-framerate".to_string(), r.ips.to_string()]);
+    // Sans zone : l'écran capturé ; les coordonnées partent de son coin.
+    let ecran = crate::capture::ecran();
+    let zone = zone.or(ecran.map(|e| [0, 0, e.w, e.h]));
     if let Some([x, y, w, h]) = zone {
+        let (x, y) = ecran.map_or((x as i32, y as i32), |e| (e.x + x as i32, e.y + y as i32));
         let (w, h) = ((w / 2 * 2).max(2), (h / 2 * 2).max(2));
         args.extend([
             "-offset_x".to_string(),

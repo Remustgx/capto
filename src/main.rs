@@ -6,6 +6,7 @@
 #[macro_use]
 mod langue;
 mod app;
+mod barre;
 mod bibliotheque;
 mod bureau;
 mod capture;

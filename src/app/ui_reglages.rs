@@ -444,12 +444,12 @@ impl App {
                             if !self.widget_visible {
                                 ui.label(theme::discret(
                                     t!(
-                                    "Caché : Capto reste actif. Utilise Impr. écran, tes \
-                                     raccourcis ou le menu des applications pour l'ouvrir. \
-                                     Pendant une vidéo, la barre Arrêter s'affiche quand même.",
-                                    "Hidden: Capto keeps running. Use Print Screen, your \
-                                     shortcuts or the app menu to open it. \
-                                     During a video, the Stop bar still shows.",
+                                    "Caché : Capto reste dans l'icône de la barre du système \
+                                     (en haut à droite sous Ubuntu, près de l'horloge sous \
+                                     Windows), et Impr. écran marche toujours.",
+                                    "Hidden: Capto stays in the system tray icon (top right \
+                                     on Ubuntu, next to the clock on Windows), and Print \
+                                     Screen still works.",
                                 ),
                                 ));
                             }
@@ -590,8 +590,8 @@ impl App {
                             ui.separator();
                             ui.label(theme::discret(
                                 t!(
-                                    "Fermer cette fenêtre garde le widget en haut de l'écran.",
-                                    "Closing this window keeps the widget at the top of the screen.",
+                                    "Fermer cette fenêtre garde Capto dans la barre du système.",
+                                    "Closing this window keeps Capto in the system tray.",
                                 ),
                             ));
                             if ui.button(tf!("Quitter {NOM}", "Quit {NOM}")).clicked() {

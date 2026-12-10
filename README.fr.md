@@ -5,9 +5,9 @@
 Un outil de capture d'écran et d'enregistrement vidéo pour Ubuntu et Windows,
 écrit en Rust.
 
-Je voulais un Screenpresso sous Linux, alors je l'ai fait. Une petite languette
-reste en haut de l'écran. On la survole, on choisit Zone, on trace un rectangle,
-et la capture s'ouvre dans un éditeur pour ajouter des flèches, du texte, du
+Je voulais un Screenpresso sous Linux, alors je l'ai fait. Capto attend dans la
+barre du système (en haut à droite sous Ubuntu, près de l'horloge sous Windows).
+On clique, on choisit Zone, on trace un rectangle, et la capture s'ouvre dans un éditeur pour ajouter des flèches, du texte, du
 flou, etc. Capto filme aussi l'écran en MP4 et exporte en GIF.
 
 ![Capto : galerie, éditeur, découpe d'une vidéo, réglages](docs/tour.gif)

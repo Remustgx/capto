@@ -242,7 +242,8 @@ impl Default for Reglages {
             accent: Accent::Orange,
             langue: crate::langue::Langue::Systeme,
             demarrage: false,
-            widget: true,
+            // L'icône de barre le remplace (il revient si elle manque).
+            widget: false,
             webcam: Webcam::default(),
             raccourcis: Raccourcis::default(),
         }

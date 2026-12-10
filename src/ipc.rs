@@ -25,11 +25,11 @@ fn lire_commande(flux: impl Read) -> Option<String> {
     COMMANDES.contains(&ligne).then(|| ligne.to_string())
 }
 
-/// Entrée directe dans la file des commandes (raccourcis Windows), sans port.
+/// Entrée directe dans la file des commandes (raccourcis Windows, icône de
+/// barre), sans port. Accepte aussi « pause » et « quitter ».
 static LOCAL: OnceLock<(Sender<String>, egui::Context)> = OnceLock::new();
 
 /// Dépose une commande dans la file de Capto, même si le port est pris.
-#[cfg_attr(not(windows), allow(dead_code))] // seuls les raccourcis Windows s'en servent
 pub fn envoyer_local(commande: &str) {
     if let Some((tx, ctx)) = LOCAL.get() {
         if tx.send(commande.to_string()).is_ok() {

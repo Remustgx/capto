@@ -30,6 +30,23 @@ impl ModeCapture {
 }
 
 /// Bloquant : à appeler depuis un thread, pas depuis l'interface.
+/// Écran de la dernière capture (Windows) : position et taille en pixels,
+/// facteur d'échelle. Sert à ouvrir la sélection et à filmer au bon endroit.
+#[derive(Clone, Copy)]
+pub struct Ecran {
+    pub x: i32,
+    pub y: i32,
+    pub w: u32,
+    pub h: u32,
+    pub f: f32,
+}
+
+pub static ECRAN: std::sync::Mutex<Option<Ecran>> = std::sync::Mutex::new(None);
+
+pub fn ecran() -> Option<Ecran> {
+    *ECRAN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 pub fn capturer(mode: ModeCapture) -> Result<RgbaImage, String> {
     imp::capturer(mode)
 }
@@ -74,15 +91,40 @@ mod imp {
     use super::ModeCapture;
     use image::RgbaImage;
 
+    #[repr(C)]
+    struct Point {
+        x: i32,
+        y: i32,
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetCursorPos(p: *mut Point) -> i32;
+    }
+
     pub fn capturer(_mode: ModeCapture) -> Result<RgbaImage, String> {
-        // L'écran principal (le premier de la liste ne l'est pas toujours) ;
-        // à défaut, le premier trouvé.
-        let ecrans = xcap::Monitor::all().map_err(|e| tf!("Écrans introuvables : {e}", "No screens found: {e}"))?;
-        let principal = ecrans.iter().position(|m| m.is_primary().unwrap_or(false));
-        let ecran = ecrans
-            .into_iter()
-            .nth(principal.unwrap_or(0))
-            .ok_or_else(|| t!("Aucun écran trouvé", "No screen found").to_string())?;
+        // L'écran où se trouve la souris (plusieurs écrans) ; à défaut,
+        // l'écran principal, puis le premier trouvé.
+        let mut p = Point { x: 0, y: 0 };
+        let sous_souris = (unsafe { GetCursorPos(&mut p) } != 0)
+            .then(|| xcap::Monitor::from_point(p.x, p.y).ok())
+            .flatten();
+        let ecran = match sous_souris {
+            Some(m) => m,
+            None => {
+                let ecrans = xcap::Monitor::all()
+                    .map_err(|e| tf!("Écrans introuvables : {e}", "No screens found: {e}"))?;
+                let principal = ecrans.iter().position(|m| m.is_primary().unwrap_or(false));
+                ecrans
+                    .into_iter()
+                    .nth(principal.unwrap_or(0))
+                    .ok_or_else(|| t!("Aucun écran trouvé", "No screen found").to_string())?
+            }
+        };
+        if let (Ok(x), Ok(y), Ok(w), Ok(h), Ok(f)) =
+            (ecran.x(), ecran.y(), ecran.width(), ecran.height(), ecran.scale_factor())
+        {
+            *super::ECRAN.lock().unwrap_or_else(|e| e.into_inner()) = Some(super::Ecran { x, y, w, h, f });
+        }
 
         let brute = ecran
             .capture_image()

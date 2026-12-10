@@ -154,6 +154,28 @@ pub fn ouvrir(chemin: &Path) {
         .spawn();
 }
 
+/// Ouvre une adresse web dans le navigateur par défaut.
+pub fn ouvrir_lien(url: &str) {
+    // explorer.exe ouvre « Documents » quand l'adresse contient « ? » ou « & ».
+    #[cfg(target_os = "windows")]
+    let mut c = {
+        let mut c = commande("rundll32");
+        c.args(["url.dll,FileProtocolHandler", url]);
+        c
+    };
+    #[cfg(not(target_os = "windows"))]
+    let mut c = {
+        let mut c = commande("xdg-open");
+        c.arg(url);
+        c
+    };
+    let _ = c
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+}
+
 /// Lit une vidéo avec ffplay (décodage logiciel, fiable partout) ;
 /// à défaut, avec le lecteur par défaut.
 pub fn lire_video(chemin: &Path) {

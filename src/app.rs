@@ -152,6 +152,8 @@ pub struct App {
     demarrage: bool,
     /// Widget affiché (réglage « Afficher le widget »).
     widget_visible: bool,
+    /// Icône dans la barre du système (None : pas de zone d'icônes).
+    barre: Option<crate::barre::Barre>,
     /// Diagnostic : redessins comptés pendant la seconde en cours, et la
     /// valeur de la seconde précédente.
     compteur_images: (Instant, u32, u32),
@@ -300,6 +302,7 @@ impl App {
             // Le fichier d'autostart fait foi (on a pu l'effacer à la main).
             demarrage: bureau::demarrage_actif(),
             widget_visible: r.widget,
+            barre: crate::barre::Barre::demarrer(),
             compteur_images: (Instant::now(), 0, 0),
             message_systeme: None,
             webcam: r.webcam.clone(),
@@ -579,13 +582,21 @@ impl App {
             return;
         };
         let pour_video = selecteur.pour_video();
+        let mut fenetre = egui::ViewportBuilder::default()
+            .with_title(tf!("{NOM} – sélection", "{NOM} – selection"))
+            .with_fullscreen(true)
+            .with_decorations(false)
+            .with_window_level(egui::WindowLevel::AlwaysOnTop);
+        // Windows : s'ouvrir d'emblée sur l'écran capturé et à sa taille
+        // (sinon : écran principal, et un carré visible avant le plein écran).
+        if let Some(e) = capture::ecran().filter(|_| cfg!(windows)) {
+            fenetre = fenetre
+                .with_position([e.x as f32 / e.f, e.y as f32 / e.f])
+                .with_inner_size([e.w as f32 / e.f, e.h as f32 / e.f]);
+        }
         let issue = ctx.show_viewport_immediate(
             egui::ViewportId::from_hash_of("selection-zone"),
-            egui::ViewportBuilder::default()
-                .with_title(tf!("{NOM} – sélection", "{NOM} – selection"))
-                .with_fullscreen(true)
-                .with_decorations(false)
-                .with_window_level(egui::WindowLevel::AlwaysOnTop),
+            fenetre,
             |ctx, _classe| selecteur.ui(ctx),
         );
         match issue {
@@ -1272,7 +1283,18 @@ impl App {
                 if let Some(e) = self.enregistrement.as_mut() {
                     e.arreter();
                 }
+            } else if commande == "pause" {
+                if let Some(e) = self.enregistrement.as_mut() {
+                    let oui = !e.en_pause();
+                    e.mettre_en_pause(oui);
+                }
+            } else if commande == "quitter" {
+                ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
             }
+        }
+        if let Some(b) = self.barre.as_mut() {
+            let e = self.enregistrement.as_ref();
+            b.suivre(e.is_some(), e.is_some_and(|e| e.en_pause()));
         }
     }
 
@@ -1287,7 +1309,9 @@ impl App {
     fn appliquer_fantome(&mut self, ctx: &egui::Context) {
         // Invisible et traversable : pendant une capture, ou si l'utilisateur a
         // caché le widget (sauf pendant un enregistrement : il faut le bouton Arrêter).
-        let cache = !self.widget_visible && self.enregistrement.is_none();
+        // Sans icône de barre, le widget reste le seul accès : toujours affiché.
+        let widget = self.widget_visible || self.barre.is_none();
+        let cache = !widget && (self.enregistrement.is_none() || self.barre.is_none());
         let fantome = !matches!(self.etape, Etape::Repos) || cache;
         if fantome == self.fantome_applique {
             return;
@@ -1709,7 +1733,7 @@ impl App {
                             ))
                             .clicked()
                         {
-                            sortie::ouvrir(std::path::Path::new(&crate::maj::page_bug()));
+                            sortie::ouvrir_lien(&crate::maj::page_bug());
                         }
                         ui.label(theme::discret(format!("v{}", crate::maj::VERSION)));
                     });

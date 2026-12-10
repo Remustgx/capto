@@ -607,10 +607,14 @@ fn trace_libre(image: &mut RgbaImage, points: &[Pos2], epaisseur: f32, c: [u8; 4
 
 /// Le logo Capto (carré orange arrondi + viseur blanc), pour l'icône.
 pub fn logo(taille: u32) -> RgbaImage {
+    logo_de(taille, [255, 106, 61, 255])
+}
+
+/// Le logo sur un fond de la couleur donnée (rouge = enregistrement).
+pub fn logo_de(taille: u32, orange: [u8; 4]) -> RgbaImage {
     let t = taille as f32;
     let mut image = RgbaImage::new(taille, taille);
     let r = Rect::from_min_size(pos2(0.0, 0.0), vec2(t, t)).shrink(t * 0.04);
-    let orange = [255, 106, 61, 255];
     let blanc = [255, 255, 255, 255];
     remplir_sdf(
         &mut image,
