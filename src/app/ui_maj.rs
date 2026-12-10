@@ -5,7 +5,9 @@ use crate::maj::{self, Derniere, Progres};
 
 pub(super) enum EtatMaj {
     Rien,
-    Verification(Receiver<Result<Derniere, String>>),
+    /// Vérification en cours ; `true` si demandée depuis les réglages
+    /// (on dit alors aussi « à jour » ou l'erreur).
+    Verification(Receiver<Result<Derniere, String>>, bool),
     Disponible(Derniere),
     Installation {
         rx: Receiver<Progres>,
@@ -23,13 +25,18 @@ impl EtatMaj {
         if let Some(m) = maj::message_reussite() {
             return EtatMaj::Message(m);
         }
+        Self::verifier(ctx, false)
+    }
+
+    /// Cherche la dernière version en arrière-plan.
+    pub(super) fn verifier(ctx: &egui::Context, demandee: bool) -> Self {
         let (tx, rx) = mpsc::channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let _ = tx.send(maj::verifier());
             ctx.request_repaint_of(egui::ViewportId::ROOT);
         });
-        EtatMaj::Verification(rx)
+        EtatMaj::Verification(rx, demandee)
     }
 }
 
@@ -37,12 +44,20 @@ impl App {
     /// Reçoit le résultat de la vérification et la progression de l'installation.
     pub(super) fn suivre_maj(&mut self, ctx: &egui::Context) {
         match &mut self.maj {
-            EtatMaj::Verification(rx) => match rx.try_recv() {
-                // Pas de connexion, dépôt privé… : silence, on réessaiera au prochain démarrage.
+            EtatMaj::Verification(rx, demandee) => match rx.try_recv() {
                 Ok(Ok(d)) if maj::plus_recente(maj::VERSION, &d.version) => {
                     self.statut = tf!("Nouvelle version de Capto : {}", "New Capto version: {}", d.version);
                     self.maj = EtatMaj::Disponible(d);
                 }
+                Ok(Ok(_)) if *demandee => {
+                    self.maj = EtatMaj::Message(tf!(
+                        "Capto est à jour (version {}).",
+                        "Capto is up to date (version {}).",
+                        maj::VERSION
+                    ))
+                }
+                Ok(Err(e)) if *demandee => self.maj = EtatMaj::Message(maj::aide(&e)),
+                // Au démarrage, pas de connexion… : silence, on réessaiera au prochain.
                 Ok(_) | Err(TryRecvError::Disconnected) => self.maj = EtatMaj::Rien,
                 Err(TryRecvError::Empty) => {}
             },
@@ -75,7 +90,7 @@ impl App {
 
     /// La bannière (à appeler avant les autres panneaux du haut).
     pub(super) fn dessiner_maj(&mut self, ctx: &egui::Context) {
-        if matches!(self.maj, EtatMaj::Rien | EtatMaj::Verification(_)) {
+        if matches!(self.maj, EtatMaj::Rien | EtatMaj::Verification(..)) {
             return;
         }
         let mut installer = false;
@@ -118,14 +133,14 @@ impl App {
                     }
                     EtatMaj::Message(m) => {
                         ui.add(egui::Label::new(RichText::new(m).color(theme::TEXTE)).wrap());
-                        if theme::bouton(ui, Icone::Annuler, None, Genre::Normal)
+                        if theme::bouton(ui, Icone::Fermer, None, Genre::Normal)
                             .on_hover_text(t!("Fermer", "Close"))
                             .clicked()
                         {
                             fermer = true;
                         }
                     }
-                    EtatMaj::Rien | EtatMaj::Verification(_) => {}
+                    EtatMaj::Rien | EtatMaj::Verification(..) => {}
                 });
             });
         if fermer {

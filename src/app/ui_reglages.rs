@@ -604,6 +604,14 @@ impl App {
                                 quitter = true;
                             }
                             ui.add_space(6.0);
+                            ui.horizontal(|ui| {
+                                if matches!(self.maj, super::EtatMaj::Verification(..)) {
+                                    ui.spinner();
+                                    ui.label(theme::discret(t!("Recherche d'une mise à jour…", "Checking for updates…")));
+                                } else if ui.button(t!("Vérifier les mises à jour", "Check for updates")).clicked() {
+                                    self.maj = super::EtatMaj::verifier(ctx, true);
+                                }
+                            });
                             ui.label(theme::discret(tf!(
                                 "{NOM} {} · réglages gardés automatiquement",
                                 "{NOM} {} · settings saved automatically",
