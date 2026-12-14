@@ -26,6 +26,7 @@ use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Rect, RichText, Se
 use image::RgbaImage;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 mod ui_maj;
@@ -127,7 +128,14 @@ enum Etape {
         limite: Instant,
     },
     /// Un sélecteur par écran capturé (Windows : tous les écrans).
-    Selection(Vec<(Option<capture::Ecran>, Selection)>),
+    /// Fenêtres « différées » : seule celle qui reçoit la souris se redessine
+    /// (en « immédiat », chaque mouvement redessinait tous les écrans).
+    Selection {
+        selecteurs: Vec<(Option<capture::Ecran>, Arc<Mutex<Selection>>)>,
+        /// Le premier écran qui conclut (validé ou annulé), et son issue.
+        issue: Arc<Mutex<Option<(usize, selection::Issue)>>>,
+        pour_video: bool,
+    },
 }
 
 pub struct App {
@@ -584,12 +592,14 @@ impl App {
                     || (cfg!(windows) && mode == ModeCapture::Fenetre) =>
             {
                 let pour_video = mode == ModeCapture::Video;
-                self.etape = Etape::Selection(
-                    images
+                self.etape = Etape::Selection {
+                    selecteurs: images
                         .into_iter()
-                        .map(|(e, image)| (e, Selection::new(ctx, image, pour_video)))
+                        .map(|(e, image)| (e, Arc::new(Mutex::new(Selection::new(ctx, image, pour_video)))))
                         .collect(),
-                );
+                    issue: Arc::default(),
+                    pour_video,
+                };
             }
             // La capture a seulement servi à choisir l'écran (Windows) : on filme tout.
             Ok(_) if mode == ModeCapture::VideoEcran => {
@@ -607,13 +617,11 @@ impl App {
 
     /// Le sélecteur de zone plein écran (fenêtre séparée).
     fn afficher_selection(&mut self, ctx: &egui::Context) {
-        let Etape::Selection(selecteurs) = &mut self.etape else {
+        let Etape::Selection { selecteurs, issue, pour_video } = &self.etape else {
             return;
         };
-        let mut pour_video = false;
-        let mut issue = selection::Issue::EnCours;
-        for (i, (ecran, selecteur)) in selecteurs.iter_mut().enumerate() {
-            pour_video = selecteur.pour_video();
+        let pour_video = *pour_video;
+        for (i, (ecran, selecteur)) in selecteurs.iter().enumerate() {
             let mut fenetre = egui::ViewportBuilder::default()
                 .with_title(tf!("{NOM} – sélection", "{NOM} – selection"))
                 .with_fullscreen(true)
@@ -625,18 +633,34 @@ impl App {
                 let (position, taille) = capture::fenetre_sur(e, ctx.zoom_factor());
                 fenetre = fenetre.with_position(position).with_inner_size(taille);
             }
-            let ici = ctx.show_viewport_immediate(
+            let (selecteur, issue) = (selecteur.clone(), issue.clone());
+            ctx.show_viewport_deferred(
                 egui::ViewportId::from_hash_of(("selection-zone", i)),
                 fenetre,
-                |ctx, _classe| selecteur.ui(ctx),
+                move |ctx, _classe| {
+                    let ici = selecteur.lock().unwrap_or_else(|e| e.into_inner()).ui(ctx);
+                    if !matches!(ici, selection::Issue::EnCours) {
+                        let mut issue = issue.lock().unwrap_or_else(|e| e.into_inner());
+                        if issue.is_none() {
+                            *issue = Some((i, ici));
+                        }
+                        // C'est la fenêtre principale qui conclut.
+                        ctx.request_repaint_of(egui::ViewportId::ROOT);
+                    }
+                },
             );
-            if !matches!(ici, selection::Issue::EnCours) && matches!(issue, selection::Issue::EnCours) {
-                // L'écran choisi : la vidéo et la bulle webcam s'y placent.
-                if ecran.is_some() {
-                    *capture::ECRAN.lock().unwrap_or_else(|e| e.into_inner()) = *ecran;
-                }
-                issue = ici;
-            }
+        }
+        let conclusion = issue
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+            .map(|(i, issue)| (selecteurs[i].0, issue));
+        let Some((ecran, issue)) = conclusion else {
+            return;
+        };
+        // L'écran choisi : la vidéo et la bulle webcam s'y placent.
+        if ecran.is_some() {
+            *capture::ECRAN.lock().unwrap_or_else(|e| e.into_inner()) = ecran;
         }
         match issue {
             selection::Issue::EnCours => {}

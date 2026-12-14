@@ -755,21 +755,17 @@ fn enregistrer(
     ctx.request_repaint_of(egui::ViewportId::ROOT);
 
     // Entrées : l'écran (0), le micro (1), le filigrane (dernier).
+    // (Pas de -thread_queue_size : le ffmpeg 9 de l'installeur ne l'accepte
+    // plus devant une entrée et refusait alors tout enregistrement.)
+    let mut entrees: Vec<String> = ["-f", "gdigrab"].map(String::from).to_vec();
+    entrees.extend(["-framerate".to_string(), r.ips.to_string()]);
     // Sans zone : l'écran capturé ; les coordonnées partent de son coin.
     let ecran = crate::capture::ecran();
     let zone = zone.or(ecran.map(|e| [0, 0, e.w, e.h]));
-    let paire = |w: u32, h: u32| ((w / 2 * 2).max(2), (h / 2 * 2).max(2));
-
-    // gdigrab : copie de l'écran par GDI. Marche partout, mais perd des
-    // images (56 sur 60 par seconde, mesuré) et charge le processeur.
-    let mut gdigrab: Vec<String> = ["-f", "gdigrab", "-thread_queue_size", "512"]
-        .map(String::from)
-        .to_vec();
-    gdigrab.extend(["-framerate".to_string(), r.ips.to_string()]);
     if let Some([x, y, w, h]) = zone {
         let (x, y) = ecran.map_or((x as i32, y as i32), |e| (e.x + x as i32, e.y + y as i32));
-        let (w, h) = paire(w, h);
-        gdigrab.extend([
+        let (w, h) = ((w / 2 * 2).max(2), (h / 2 * 2).max(2));
+        entrees.extend([
             "-offset_x".to_string(),
             x.to_string(),
             "-offset_y".to_string(),
@@ -778,26 +774,8 @@ fn enregistrer(
             format!("{w}x{h}"),
         ]);
     }
-    gdigrab.extend(["-i", "desktop"].map(String::from));
-
-    // ddagrab (Desktop Duplication) : copie par la carte graphique, sans perte
-    // d'image. Ses coordonnées partent du coin de l'écran filmé.
-    let ddagrab = ecran.and_then(|e| {
-        let sortie = sortie_dxgi(e.x, e.y)?;
-        let mut source = format!("ddagrab=output_idx={sortie}:framerate={}", r.ips);
-        if let Some([x, y, w, h]) = zone {
-            let (w, h) = paire(w, h);
-            source.push_str(&format!(":offset_x={x}:offset_y={y}:video_size={w}x{h}"));
-        }
-        source.push_str(",hwdownload,format=bgra");
-        Some(vec!["-f".to_string(), "lavfi".to_string(), "-i".to_string(), source])
-    });
-    let mut via_ddagrab = ddagrab.is_some();
-    let mut entree_ecran = ddagrab.unwrap_or_else(|| gdigrab.clone());
-
-    let mut entrees: Vec<String> = Vec::new();
+    entrees.extend(["-i", "desktop"].map(String::from));
     if r.micro {
-        entrees.extend(["-thread_queue_size".to_string(), "512".to_string()]);
         entrees.extend(crate::son::entree_micro()?);
     }
     let index_filigrane = r.filigrane.as_ref().map(|_| 1 + usize::from(r.micro));
@@ -817,7 +795,6 @@ fn enregistrer(
         let morceau = sortie.with_extension(format!("morceau{}.mp4", morceaux.len()));
         let (_, erreurs_ffmpeg) = journal("ffmpeg.log");
         let mut args: Vec<String> = ["-y", "-loglevel", "error"].map(String::from).to_vec();
-        args.extend(entree_ecran.iter().cloned());
         args.extend(entrees.iter().cloned());
         args.extend(args_encodage(None, &r, r.micro, index_filigrane, &morceau));
         let mut ffmpeg = crate::sortie::commande("ffmpeg")
@@ -829,7 +806,6 @@ fn enregistrer(
             .map_err(|e| tf!("ffmpeg introuvable ({e})", "ffmpeg not found ({e})"))?;
 
         // Jusqu'à l'arrêt, la pause, ou la fin inattendue de ffmpeg.
-        let mut parti_seul = false;
         let fini = loop {
             match arret.recv_timeout(Duration::from_millis(100)) {
                 Ok(()) | Err(RecvTimeoutError::Disconnected) => break true,
@@ -838,7 +814,6 @@ fn enregistrer(
                         break false;
                     }
                     if let Ok(Some(_)) = ffmpeg.try_wait() {
-                        parti_seul = true;
                         break true;
                     }
                 }
@@ -852,13 +827,6 @@ fn enregistrer(
         let taille = std::fs::metadata(&morceau).map(|m| m.len()).unwrap_or(0);
         if !ok || taille == 0 {
             let _ = std::fs::remove_file(&morceau);
-            if morceaux.is_empty() && via_ddagrab && parti_seul {
-                // ddagrab refusé (bureau à distance, pilote, ffmpeg ancien…) :
-                // on repasse par gdigrab, sans attendre une nouvelle demande.
-                via_ddagrab = false;
-                entree_ecran = gdigrab.clone();
-                continue;
-            }
             if morceaux.is_empty() {
                 return verifier_resultat(false, sortie, &journal_ffmpeg, None);
             }
@@ -881,30 +849,6 @@ fn enregistrer(
         let _ = std::fs::remove_file(m);
     }
     resultat
-}
-
-/// Numéro de l'écran pour ddagrab, d'après son coin en haut à gauche.
-/// ddagrab compte les sorties de la première carte graphique (celle
-/// qu'ouvre ffmpeg), dans un ordre qui n'est pas celui de xcap.
-#[cfg(windows)]
-fn sortie_dxgi(x: i32, y: i32) -> Option<u32> {
-    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
-    unsafe {
-        let usine: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
-        let carte = usine.EnumAdapters1(0).ok()?;
-        (0..16)
-            .map_while(|i| carte.EnumOutputs(i).ok().map(|s| (i, s)))
-            .find(|(_, s)| {
-                s.GetDesc()
-                    .is_ok_and(|d| d.DesktopCoordinates.left == x && d.DesktopCoordinates.top == y)
-            })
-            .map(|(i, _)| i)
-    }
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-fn sortie_dxgi(_x: i32, _y: i32) -> Option<u32> {
-    None
 }
 
 /// Recolle les morceaux (mêmes réglages) sans réencoder.

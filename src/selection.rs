@@ -39,10 +39,6 @@ impl Selection {
         }
     }
 
-    pub fn pour_video(&self) -> bool {
-        self.pour_video
-    }
-
     pub fn ui(&mut self, ctx: &egui::Context) -> Issue {
         let (echap, entree, fermer) = ctx.input(|i| {
             (
