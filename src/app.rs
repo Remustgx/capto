@@ -631,23 +631,65 @@ impl App {
         };
         let pour_video = *pour_video;
         for (i, (ecran, selecteur)) in selecteurs.iter().enumerate() {
+            // Windows : un titre par écran, pour retrouver chaque fenêtre et la
+            // caler au pixel près (capture::caler_fenetre), sans « plein écran »
+            // (winit la laissait décalée sur un écran à 125 %).
+            let titre = match ecran {
+                Some(_) if cfg!(windows) => tf!("{NOM} – sélection {}", "{NOM} – selection {}", i + 1),
+                _ => tf!("{NOM} – sélection", "{NOM} – selection"),
+            };
             let mut fenetre = egui::ViewportBuilder::default()
-                .with_title(tf!("{NOM} – sélection", "{NOM} – selection"))
-                .with_fullscreen(true)
+                .with_title(titre.clone())
                 .with_decorations(false)
                 .with_window_level(egui::WindowLevel::AlwaysOnTop);
-            // Windows : s'ouvrir d'emblée sur son écran et à sa taille
-            // (sinon : écran principal, et un carré visible avant le plein écran).
-            if let Some(e) = ecran {
-                let (position, taille) = capture::fenetre_sur(e, ctx.zoom_factor());
-                fenetre = fenetre.with_position(position).with_inner_size(taille);
+            match ecran {
+                // S'ouvrir d'emblée à peu près sur son écran (puis calée exactement).
+                // Cachée à sa création : Windows l'affichait d'abord vide (blanche)
+                // à une taille par défaut, en haut à gauche, avant de la placer.
+                // Elle n'apparaît qu'une fois calée et dessinée.
+                // (`active` doit suivre `visible` : egui 0.29 compare les deux.)
+                Some(e) if cfg!(windows) => {
+                    let (position, taille) = capture::fenetre_sur(e, ctx.zoom_factor());
+                    fenetre = fenetre
+                        .with_position(position)
+                        .with_inner_size(taille)
+                        .with_visible(false)
+                        .with_active(false);
+                }
+                _ => fenetre = fenetre.with_fullscreen(true),
             }
+            let ecran = *ecran;
             let (selecteur, issue) = (selecteur.clone(), issue.clone());
             ctx.show_viewport_deferred(
                 egui::ViewportId::from_hash_of(("selection-zone", i)),
                 fenetre,
                 move |ctx, _classe| {
-                    let ici = selecteur.lock().unwrap_or_else(|e| e.into_inner()).ui(ctx);
+                    let mut selecteur = selecteur.lock().unwrap_or_else(|e| e.into_inner());
+                    // Deux images de suite en place (la 2e a la bonne taille), puis
+                    // on la montre. (Le compteur vit dans le sélecteur : cette
+                    // fonction est recréée à chaque image de la fenêtre principale.)
+                    #[cfg(windows)]
+                    if let Some(e) = &ecran {
+                        let n = selecteur.en_place;
+                        if n != 255 {
+                            selecteur.en_place = if !capture::caler_fenetre(&titre, e) {
+                                0
+                            } else if n >= 1 {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                                if capture::souris_sur(e) {
+                                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                                }
+                                255
+                            } else {
+                                n + 1
+                            };
+                            ctx.request_repaint();
+                        }
+                    }
+                    #[cfg(not(windows))]
+                    let _ = (&ecran, &titre);
+                    let ici = selecteur.ui(ctx);
+                    drop(selecteur);
                     if !matches!(ici, selection::Issue::EnCours) {
                         let mut issue = issue.lock().unwrap_or_else(|e| e.into_inner());
                         if issue.is_none() {

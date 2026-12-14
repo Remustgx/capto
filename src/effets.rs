@@ -1080,7 +1080,9 @@ mod imp {
         let mut fenetre = egui::ViewportBuilder::default()
             .with_title("Capto – effets")
             .with_active(false) // ne pas voler le clavier à l'appli filmée
-            .with_fullscreen(true)
+            // Windows : calée au pixel près sur l'écran filmé (caler_fenetre),
+            // le « plein écran » de winit la décalait sur un écran à 125 %.
+            .with_fullscreen(ecran.is_none())
             .with_decorations(false)
             .with_transparent(true)
             .with_mouse_passthrough(true)
@@ -1101,6 +1103,9 @@ mod imp {
             egui::ViewportId::from_hash_of("capto-effets"),
             fenetre,
             |ctx, _| {
+                if let Some(e) = &ecran {
+                    crate::capture::caler_fenetre("Capto – effets", e);
+                }
                 egui::CentralPanel::default()
                     .frame(egui::Frame::none())
                     .show(ctx, |ui| {

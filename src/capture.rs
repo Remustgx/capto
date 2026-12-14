@@ -61,6 +61,58 @@ pub fn echelle_principale() -> f32 {
     f32::from_bits(ECHELLE_PRINCIPALE.load(std::sync::atomic::Ordering::Relaxed))
 }
 
+/// Windows : pose la fenêtre `titre` exactement sur l'écran `e`, en pixels
+/// réels (à appeler à chaque image : ne fait rien si elle y est déjà).
+/// egui convertit positions et tailles avec une échelle qui n'est pas
+/// toujours celle de l'écran visé : sur un écran à 125 %, la sélection
+/// s'ouvrait décalée de ~200 px, l'écran à moitié couvert.
+#[cfg(windows)]
+pub fn caler_fenetre(titre: &str, e: &Ecran) -> bool {
+    #[repr(C)]
+    #[derive(PartialEq)]
+    struct Rect(i32, i32, i32, i32);
+    #[link(name = "user32")]
+    extern "system" {
+        fn FindWindowW(classe: *const u16, titre: *const u16) -> isize;
+        fn GetWindowRect(h: isize, r: *mut Rect) -> i32;
+        fn SetWindowPos(h: isize, apres: isize, x: i32, y: i32, l: i32, ht: i32, drapeaux: u32) -> i32;
+    }
+    const HWND_TOPMOST: isize = -1;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+    let titre: Vec<u16> = titre.encode_utf16().chain([0]).collect();
+    let voulu = Rect(e.x, e.y, e.x + e.w as i32, e.y + e.h as i32);
+    unsafe {
+        let h = FindWindowW(std::ptr::null(), titre.as_ptr());
+        let mut r = Rect(0, 0, 0, 0);
+        if h == 0 || GetWindowRect(h, &mut r) == 0 {
+            return false;
+        }
+        if r == voulu {
+            return true;
+        }
+        SetWindowPos(h, HWND_TOPMOST, e.x, e.y, e.w as i32, e.h as i32, SWP_NOACTIVATE);
+        false
+    }
+}
+
+/// Windows : la souris est-elle sur l'écran `e` ?
+#[cfg(windows)]
+pub fn souris_sur(e: &Ecran) -> bool {
+    #[repr(C)]
+    struct Point {
+        x: i32,
+        y: i32,
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetCursorPos(p: *mut Point) -> i32;
+    }
+    let mut p = Point { x: 0, y: 0 };
+    let lu = unsafe { GetCursorPos(&mut p) != 0 };
+    lu && (e.x..e.x + e.w as i32).contains(&p.x)
+        && (e.y..e.y + e.h as i32).contains(&p.y)
+}
+
 /// Position et taille (en points egui) d'une nouvelle fenêtre qui doit
 /// couvrir exactement cet écran, même si son échelle diffère du principal.
 pub fn fenetre_sur(e: &Ecran, zoom: f32) -> ([f32; 2], [f32; 2]) {

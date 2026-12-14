@@ -20,6 +20,10 @@ pub struct Selection {
     fin: Option<Pos2>,
     /// La zone servira à filmer (texte d'aide différent).
     pour_video: bool,
+    /// Windows : images dessinées en place d'affilée avant d'apparaître
+    /// (255 = fenêtre montrée). Voir `App::afficher_selection`.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub en_place: u8,
 }
 
 impl Selection {
@@ -36,6 +40,7 @@ impl Selection {
             debut: None,
             fin: None,
             pour_video,
+            en_place: 0,
         }
     }
 
@@ -55,6 +60,17 @@ impl Selection {
         }
 
         ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
+
+        // Windows, plusieurs écrans : le clavier suit la souris. eframe redessine
+        // la fenêtre *active* à chaque mouvement de souris, même ailleurs ;
+        // l'écran survolé se redessinait en alternance avec l'actif (saccades,
+        // éclairs blancs). L'écran survolé devient donc l'actif.
+        if cfg!(windows) {
+            let (survol, actif) = ctx.input(|i| (i.pointer.hover_pos().is_some(), i.viewport().focused));
+            if survol && actif == Some(false) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+        }
         let mut issue = Issue::EnCours;
 
         egui::CentralPanel::default()
