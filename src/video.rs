@@ -760,8 +760,15 @@ fn enregistrer(
 ) -> Result<PathBuf, String> {
     use std::io::Write;
 
-    let _ = messages.send(Message::Demarre);
-    ctx.request_repaint_of(egui::ViewportId::ROOT);
+    // Départ en pause (compte à rebours) : l'interface doit le savoir tout de
+    // suite pour lancer le décompte. Sinon on attend que ffmpeg filme vraiment
+    // (avec le micro, ~2 s) : le chrono et le bouton rouge disaient avant
+    // « enregistrement » alors que rien n'était encore filmé.
+    let mut annonce = pause.load(Ordering::Relaxed);
+    if annonce {
+        let _ = messages.send(Message::Demarre);
+        ctx.request_repaint_of(egui::ViewportId::ROOT);
+    }
 
     // Entrées : le micro (0, s'il y en a un), l'écran, le filigrane (dernier).
     // Le micro d'abord : DirectShow met ~1,2 s à s'ouvrir, et gdigrab ne
@@ -818,6 +825,18 @@ fn enregistrer(
             .stderr(erreurs_ffmpeg)
             .spawn()
             .map_err(|e| tf!("ffmpeg introuvable ({e})", "ffmpeg not found ({e})"))?;
+
+        if !annonce {
+            // ffmpeg crée le fichier une fois ses entrées ouvertes : c'est là
+            // que l'image commence vraiment (au plus 8 s d'attente).
+            let limite = Instant::now() + Duration::from_secs(8);
+            while !morceau.exists() && Instant::now() < limite && matches!(ffmpeg.try_wait(), Ok(None)) {
+                std::thread::sleep(Duration::from_millis(30));
+            }
+            let _ = messages.send(Message::Demarre);
+            ctx.request_repaint_of(egui::ViewportId::ROOT);
+            annonce = true;
+        }
 
         // Jusqu'à l'arrêt, la pause, ou la fin inattendue de ffmpeg.
         let fini = loop {

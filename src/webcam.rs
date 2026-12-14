@@ -54,6 +54,10 @@ pub struct Bulle {
     place: bool,
     /// Position voulue (en points), appliquée à la première image.
     position: Option<[f32; 2]>,
+    /// Windows : pixels par point de l'écran de la bulle, pour qu'elle fasse
+    /// `taille` pixels partout (elle grossissait de 25 % sur un écran à 125 %).
+    /// Ailleurs : 1 (taille en points, comme avant).
+    ppp: f32,
 }
 
 impl Bulle {
@@ -138,6 +142,12 @@ impl Bulle {
             taille,
             place: false,
             position: None,
+            // Une nouvelle fenêtre est d'abord à l'échelle de l'écran principal.
+            ppp: if cfg!(windows) {
+                crate::capture::echelle_principale() * ctx.zoom_factor()
+            } else {
+                1.0
+            },
         })
     }
 
@@ -171,7 +181,7 @@ impl Bulle {
             }
         }
 
-        let cote = self.taille as f32;
+        let cote = self.taille as f32 / self.ppp;
         let mut constructeur = egui::ViewportBuilder::default()
             .with_title("Capto – webcam")
             .with_app_id("capto")
@@ -192,10 +202,12 @@ impl Bulle {
         }
 
         let texture = self.texture.clone();
+        let mut ppp_vu = None;
         ctx.show_viewport_immediate(
             egui::ViewportId::from_hash_of(ID),
             constructeur,
             |ctx, _| {
+                ppp_vu = Some(ctx.pixels_per_point());
                 egui::CentralPanel::default()
                     .frame(egui::Frame::none())
                     .show(ctx, |ui| {
@@ -236,6 +248,12 @@ impl Bulle {
                     });
             },
         );
+        // L'écran où elle est vraiment (déplacée d'un écran à l'autre, aussi).
+        if cfg!(windows) {
+            if let Some(p) = ppp_vu.filter(|p| *p > 0.0) {
+                self.ppp = p;
+            }
+        }
     }
 }
 

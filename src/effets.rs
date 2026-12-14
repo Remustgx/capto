@@ -873,7 +873,9 @@ mod imp {
                 };
                 if visible {
                     if let Some(c) = &v.ctx {
-                        c.request_repaint();
+                        // Au plus ~60 images/s : une souris rapide envoie jusqu'à
+                        // 1000 mouvements/s (sans vsync, autant de dessins).
+                        c.request_repaint_after(std::time::Duration::from_millis(16));
                     }
                 }
             });
@@ -1051,6 +1053,27 @@ mod imp {
         if v.roulette.is_some_and(|(_, t)| age(t) > 0.5) {
             v.roulette = None;
         }
+
+        // Une copie de ce qu'il faut dessiner, puis le verrou est rendu : les
+        // hooks (souris et clavier de tout Windows) l'attendaient pendant tout
+        // le dessin, et la souris ralentissait partout pendant l'enregistrement.
+        struct Copie {
+            o: OptionsEffets,
+            souris: (i32, i32),
+            traine: VecDeque<((i32, i32), Instant)>,
+            clics: Vec<((i32, i32), u8, Instant)>,
+            texte: Option<(String, Instant)>,
+            roulette: Option<(i32, Instant)>,
+        }
+        let v = Copie {
+            o: v.o,
+            souris: v.souris,
+            traine: v.traine.clone(),
+            clics: v.clics.clone(),
+            texte: v.texte.clone(),
+            roulette: v.roulette,
+        };
+        drop(garde);
 
         let ecran = crate::capture::ecran();
         let (ox, oy, f) = ecran.map_or((0, 0, ctx.pixels_per_point()), |e| (e.x, e.y, e.f));

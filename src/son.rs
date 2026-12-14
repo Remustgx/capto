@@ -66,26 +66,21 @@ fn declencheur() -> Vec<i16> {
 
 /// Joue un fichier avec le premier lecteur qui marche ; renvoie son nom.
 fn jouer(fichier: &Path) -> Result<&'static str, String> {
-    // Windows : le lecteur intégré (via PowerShell), sans rien installer.
+    // Windows : PlaySound, directement (PowerShell mettait ~1,8 s à démarrer :
+    // le « clic-clac » arrivait longtemps après la capture).
     #[cfg(windows)]
     {
-        let chemin = fichier.display().to_string().replace('\'', "''");
-        let ok = crate::sortie::commande("powershell")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-WindowStyle",
-                "Hidden",
-                "-Command",
-            ])
-            .arg(format!(
-                "(New-Object Media.SoundPlayer '{chemin}').PlaySync()"
-            ))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success());
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "winmm")]
+        extern "system" {
+            fn PlaySoundW(son: *const u16, module: isize, drapeaux: u32) -> i32;
+        }
+        const SND_SYNC: u32 = 0x0000;
+        const SND_NODEFAULT: u32 = 0x0002;
+        const SND_FILENAME: u32 = 0x0002_0000;
+        let chemin: Vec<u16> = fichier.as_os_str().encode_wide().chain([0]).collect();
+        // Appelé depuis un fil : jouer en entier puis rendre la main.
+        let ok = unsafe { PlaySoundW(chemin.as_ptr(), 0, SND_SYNC | SND_NODEFAULT | SND_FILENAME) } != 0;
         if ok {
             return Ok(t!("le lecteur de Windows", "the Windows player"));
         }

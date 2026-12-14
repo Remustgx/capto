@@ -125,8 +125,16 @@ mod imp {
     /// Sans port (pris par un autre programme) : seule la file locale marche.
     pub struct Ecouteur(Option<TcpListener>, String);
 
+    /// Un port par compte Windows (47613 à 48612, sous la plage éphémère) :
+    /// sur un poste partagé, `capto --zone` d'un compte allait au Capto d'un
+    /// autre compte, qui l'ignorait (mauvais jeton), et la commande se perdait.
     fn adresse() -> SocketAddr {
-        SocketAddr::from(([127, 0, 0, 1], 47613))
+        let compte = std::env::var("USERNAME").unwrap_or_default().to_lowercase();
+        // FNV-1a : le même nombre à chaque lancement (pas RandomState).
+        let h = compte
+            .bytes()
+            .fold(0x811c_9dc5_u32, |h, o| (h ^ u32::from(o)).wrapping_mul(0x0100_0193));
+        SocketAddr::from(([127, 0, 0, 1], 47613 + (h % 1000) as u16))
     }
 
     fn fichier_jeton() -> Option<std::path::PathBuf> {

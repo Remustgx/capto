@@ -175,6 +175,8 @@ pub struct App {
     /// Diagnostic : redessins comptés pendant la seconde en cours, et la
     /// valeur de la seconde précédente.
     compteur_images: (Instant, u32, u32),
+    /// Début de l'image précédente (plafond d'images/s sans vsync, Windows).
+    derniere_image: Instant,
     message_systeme: Option<String>,
     webcam: reglages::Webcam,
     /// Bulle webcam affichée (pendant un enregistrement, ou en aperçu).
@@ -248,6 +250,12 @@ impl App {
         polices.installer(&cc.egui_ctx);
         raccourci::actualiser_en_arriere_plan();
         raccourci::activer_au_demarrage(&r.raccourcis);
+        // Windows : la liste des caméras et micros (ffmpeg, ~1 s) se lit en
+        // arrière-plan dès maintenant ; sinon la bulle webcam figeait
+        // l'interface à sa première ouverture.
+        if cfg!(windows) && (r.webcam.actif || r.micro) {
+            let _ = webcam::appareils();
+        }
         effets::mettre_a_jour_en_arriere_plan();
         crate::securite::resserrer_existants();
         // GNOME 50 ignore le « toujours au premier plan » envoyé à la création
@@ -323,6 +331,7 @@ impl App {
             barre: crate::barre::Barre::demarrer(),
             panneau: None,
             compteur_images: (Instant::now(), 0, 0),
+            derniere_image: Instant::now(),
             message_systeme: None,
             webcam: r.webcam.clone(),
             bulle: None,
@@ -731,7 +740,7 @@ impl App {
                 };
                 b.placer(
                     (ox + x as i32) as f32 / ech + 24.0,
-                    (oy + (y + h) as i32) as f32 / ech - cote / ppp - 24.0,
+                    (oy + (y + h) as i32) as f32 / ech - cote / ech - 24.0,
                 );
             }
         }
@@ -1703,6 +1712,9 @@ impl App {
 
                 let texte = if finalisation {
                     t!("Finalisation de la vidéo…", "Finishing video…").to_string()
+                } else if preparation && cfg!(windows) {
+                    // (Windows : ffmpeg ouvre l'écran et le micro, ~2 s.)
+                    t!("Préparation…", "Preparing…").to_string()
                 } else if preparation {
                     t!(
                         "Préparation (choisis l'écran à partager)…",
@@ -2278,6 +2290,16 @@ impl eframe::App for App {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Sans vsync (Windows, voir main.rs) : au plus ~120 images/s. Sinon une
+        // animation d'egui (sablier, fondu) redessinerait en boucle à pleine vitesse.
+        if cfg!(windows) {
+            const MIN: Duration = Duration::from_millis(8);
+            let ecoule = self.derniere_image.elapsed();
+            if ecoule < MIN {
+                std::thread::sleep(MIN - ecoule);
+            }
+            self.derniere_image = Instant::now();
+        }
         // Diagnostic (Réglages → Système) : combien de redessins par seconde.
         let (debut, n, _) = &mut self.compteur_images;
         *n += 1;
