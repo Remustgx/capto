@@ -41,6 +41,8 @@ pub struct Ecran {
     pub y: i32,
     pub w: u32,
     pub h: u32,
+    /// Lu par les effets à l'écran (Windows seulement).
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub f: f32,
 }
 

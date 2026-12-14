@@ -112,7 +112,8 @@ jobs:
           New-Item -ItemType Directory $p, out | Out-Null
           Copy-Item target/release/capto.exe $p
           # ffmpeg pour Windows (build « essentials » de gyan.dev)
-          curl.exe -fsSL -o ffmpeg.zip https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip
+          # (--retry : gyan.dev répond parfois 503 ; la 0.11.2 est sortie sans paquets Windows)
+          curl.exe -fsSL --retry 6 --retry-all-errors --retry-delay 20 -o ffmpeg.zip https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip
           Expand-Archive ffmpeg.zip -DestinationPath ffmpeg
           foreach ($o in "ffmpeg", "ffprobe", "ffplay") {
             Get-ChildItem ffmpeg -Recurse -Filter "$o.exe" | Select-Object -First 1 | Copy-Item -Destination $p

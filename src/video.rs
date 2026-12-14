@@ -220,10 +220,12 @@ pub fn verifier_outils() -> Result<(), String> {
 /// Arguments ffmpeg communs : recadrage, encodage H.264, son éventuel.
 ///
 /// `entree_filigrane` : numéro de l'entrée ffmpeg qui porte l'image du filigrane.
+/// `video`, `micro`, `entree_filigrane` : numéros des entrées de ffmpeg.
 fn args_encodage(
     zone: Zone,
     r: &Reglages,
-    micro: bool,
+    video: usize,
+    micro: Option<usize>,
     entree_filigrane: Option<usize>,
     sortie: &Path,
 ) -> Vec<String> {
@@ -240,18 +242,24 @@ fn args_encodage(
             args.extend([
                 "-filter_complex".to_string(),
                 format!(
-                    "[0:v]{}[ecran];[ecran][{n}:v]overlay={position}[video]",
+                    "[{video}:v]{}[ecran];[ecran][{n}:v]overlay={position}[video]",
                     filtres.join(",")
                 ),
                 "-map".to_string(),
                 "[video]".to_string(),
             ]);
-            if micro {
-                args.extend(["-map", "1:a"].map(String::from));
-            }
         }
-        _ => args.extend(["-vf".to_string(), filtres.join(",")]),
+        _ => args.extend([
+            "-map".to_string(),
+            format!("{video}:v"),
+            "-vf".to_string(),
+            filtres.join(","),
+        ]),
     }
+    if let Some(m) = micro {
+        args.extend(["-map".to_string(), format!("{m}:a")]);
+    }
+    let micro = micro.is_some();
     args.extend(
         [
             "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
@@ -544,7 +552,8 @@ fn encoder(
     args.extend(args_encodage(
         zone,
         &r,
-        micro.is_some(),
+        0,
+        micro.is_some().then_some(1),
         index_filigrane,
         sortie,
     ));
@@ -754,10 +763,16 @@ fn enregistrer(
     let _ = messages.send(Message::Demarre);
     ctx.request_repaint_of(egui::ViewportId::ROOT);
 
-    // Entrées : l'écran (0), le micro (1), le filigrane (dernier).
+    // Entrées : le micro (0, s'il y en a un), l'écran, le filigrane (dernier).
+    // Le micro d'abord : DirectShow met ~1,2 s à s'ouvrir, et gdigrab ne
+    // prend aucune image pendant ce temps (la vidéo restait figée au début).
     // (Pas de -thread_queue_size : le ffmpeg 9 de l'installeur ne l'accepte
     // plus devant une entrée et refusait alors tout enregistrement.)
-    let mut entrees: Vec<String> = ["-f", "gdigrab"].map(String::from).to_vec();
+    let mut entrees: Vec<String> = Vec::new();
+    if r.micro {
+        entrees.extend(crate::son::entree_micro()?);
+    }
+    entrees.extend(["-f", "gdigrab"].map(String::from));
     entrees.extend(["-framerate".to_string(), r.ips.to_string()]);
     // Sans zone : l'écran capturé ; les coordonnées partent de son coin.
     let ecran = crate::capture::ecran();
@@ -775,9 +790,8 @@ fn enregistrer(
         ]);
     }
     entrees.extend(["-i", "desktop"].map(String::from));
-    if r.micro {
-        entrees.extend(crate::son::entree_micro()?);
-    }
+    let index_video = usize::from(r.micro);
+    let index_micro = r.micro.then_some(0);
     let index_filigrane = r.filigrane.as_ref().map(|_| 1 + usize::from(r.micro));
     entrees.extend(entree_filigrane(&r));
 
@@ -796,7 +810,7 @@ fn enregistrer(
         let (_, erreurs_ffmpeg) = journal("ffmpeg.log");
         let mut args: Vec<String> = ["-y", "-loglevel", "error"].map(String::from).to_vec();
         args.extend(entrees.iter().cloned());
-        args.extend(args_encodage(None, &r, r.micro, index_filigrane, &morceau));
+        args.extend(args_encodage(None, &r, index_video, index_micro, index_filigrane, &morceau));
         let mut ffmpeg = crate::sortie::commande("ffmpeg")
             .args(&args)
             .stdin(Stdio::piped())
