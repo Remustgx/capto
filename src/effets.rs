@@ -1037,7 +1037,16 @@ mod imp {
     }
 
     /// Dessine les effets en cours (à appeler à chaque image).
+    /// Désactivée : pour laisser passer les clics, winit rend la fenêtre
+    /// « layered » (WS_EX_LAYERED) ; dessinée en OpenGL, elle devient alors
+    /// opaque et couvre l'écran de noir pendant tout l'enregistrement.
+    /// À réactiver une fois la transparence vérifiée.
+    const SUPERPOSITION_ACTIVE: bool = false;
+
     pub fn superposition(ctx: &egui::Context) {
+        if !SUPERPOSITION_ACTIVE {
+            return;
+        }
         let mut garde = VUE.lock().unwrap_or_else(|e| e.into_inner());
         let Some(v) = garde.as_mut() else { return };
         if v.ctx.is_none() {
