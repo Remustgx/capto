@@ -50,6 +50,25 @@ pub fn ecran() -> Option<Ecran> {
     *ECRAN.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Facteur d'échelle de l'écran principal (bits d'un f32 ; 1.0 au départ).
+static ECHELLE_PRINCIPALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+
+/// egui-winit convertit la position et la taille d'une *nouvelle* fenêtre
+/// en pixels avec l'échelle de l'écran principal, quel que soit l'écran visé.
+pub fn echelle_principale() -> f32 {
+    f32::from_bits(ECHELLE_PRINCIPALE.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// Position et taille (en points egui) d'une nouvelle fenêtre qui doit
+/// couvrir exactement cet écran, même si son échelle diffère du principal.
+pub fn fenetre_sur(e: &Ecran, zoom: f32) -> ([f32; 2], [f32; 2]) {
+    let p = echelle_principale() * zoom;
+    (
+        [e.x as f32 / p, e.y as f32 / p],
+        [e.w as f32 / p, e.h as f32 / p],
+    )
+}
+
 /// Une image par écran capturé, avec sa place (Windows ; None ailleurs).
 /// Windows, Zone / Vidéo / Fenêtre : tous les écrans, pour tracer la zone
 /// sur n'importe lequel. Sinon : une seule image.
@@ -145,23 +164,42 @@ mod imp {
     }
 
     pub fn capturer(mode: ModeCapture) -> Result<Vec<(Option<super::Ecran>, RgbaImage)>, String> {
+        let ecrans = xcap::Monitor::all().unwrap_or_default();
+        if let Some(f) = ecrans
+            .iter()
+            .find(|m| m.is_primary().unwrap_or(false))
+            .and_then(|m| m.scale_factor().ok())
+        {
+            super::ECHELLE_PRINCIPALE.store(f.to_bits(), std::sync::atomic::Ordering::Relaxed);
+        }
         let souris = sous_souris()?;
         let ici = place(&souris);
         *super::ECRAN.lock().unwrap_or_else(|e| e.into_inner()) = ici;
-        let mut images = Vec::new();
-        if matches!(mode, ModeCapture::Zone | ModeCapture::Video | ModeCapture::Fenetre) {
-            // Les autres écrans d'abord : celui de la souris, ouvert en dernier, a le clavier.
-            for m in xcap::Monitor::all().unwrap_or_default() {
-                let e = place(&m);
-                if e.is_some() && e.map(|e| (e.x, e.y)) != ici.map(|e| (e.x, e.y)) {
-                    if let Ok(i) = image(&m) {
-                        images.push((e, i));
-                    }
-                }
-            }
+        if !matches!(mode, ModeCapture::Zone | ModeCapture::Video | ModeCapture::Fenetre) {
+            return Ok(vec![(ici, image(&souris)?)]);
         }
-        images.push((ici, image(&souris)?));
-        Ok(images)
+        let autres: Vec<super::Ecran> = ecrans
+            .iter()
+            .filter_map(place)
+            .filter(|e| Some((e.x, e.y)) != ici.map(|i| (i.x, i.y)))
+            .collect();
+        // Tous les écrans en même temps : chaque capture prend 30 à 90 ms.
+        std::thread::scope(|s| {
+            let fils: Vec<_> = autres
+                .iter()
+                .map(|&e| {
+                    s.spawn(move || {
+                        let m = xcap::Monitor::from_point(e.x, e.y).ok()?;
+                        image(&m).ok().map(|i| (Some(e), i))
+                    })
+                })
+                .collect();
+            let principale = image(&souris);
+            // Les autres écrans d'abord : celui de la souris, ouvert en dernier, a le clavier.
+            let mut images: Vec<_> = fils.into_iter().filter_map(|f| f.join().ok().flatten()).collect();
+            images.push((ici, principale?));
+            Ok(images)
+        })
     }
 }
 

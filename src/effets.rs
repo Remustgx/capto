@@ -1064,9 +1064,8 @@ mod imp {
             .with_taskbar(false)
             .with_window_level(egui::WindowLevel::AlwaysOnTop);
         if let Some(e) = ecran {
-            fenetre = fenetre
-                .with_position([e.x as f32 / f, e.y as f32 / f])
-                .with_inner_size([e.w as f32 / f, e.h as f32 / f]);
+            let (position, taille) = crate::capture::fenetre_sur(&e, ctx.zoom_factor());
+            fenetre = fenetre.with_position(position).with_inner_size(taille);
         }
         let point = |(x, y): (i32, i32)| pos2((x - ox) as f32 / f, (y - oy) as f32 / f);
         let e: f32 = v.o.taille.echelle() as f32;

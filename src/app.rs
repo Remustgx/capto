@@ -406,7 +406,8 @@ impl App {
                     });
             },
         );
-        ctx.request_repaint();
+        // ~60 images/s : sans vsync (Windows), un simple request_repaint tournerait à vide.
+        ctx.request_repaint_after(Duration::from_millis(16));
     }
 
     /// Gros chiffres 3, 2, 1 au centre de l'écran (traversable par la souris).
@@ -459,7 +460,7 @@ impl App {
                     });
             },
         );
-        ctx.request_repaint();
+        ctx.request_repaint_after(Duration::from_millis(16));
     }
 
     // ───────────────────────── Réglages ─────────────────────────
@@ -536,10 +537,15 @@ impl App {
         };
         ctx.request_repaint_of(egui::ViewportId::ROOT);
 
+        // Le temps que nos fenêtres s'effacent : Windows anime la fermeture
+        // des grandes fenêtres, mais le widget seul devient transparent en une image.
+        let grandes = self.fenetre_ouverte || self.editeur.is_some() || self.panneau.is_some();
+        let effacement = if cfg!(windows) && !grandes { 120 } else { 350 };
+
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            // Le temps que nos fenêtres s'effacent, plus le retardateur.
-            std::thread::sleep(Duration::from_millis(350) + Duration::from_secs(delai as u64));
+            // L'effacement de nos fenêtres, plus le retardateur.
+            std::thread::sleep(Duration::from_millis(effacement) + Duration::from_secs(delai as u64));
             let resultat = capture::capturer(mode);
             let _ = tx.send(resultat);
             ctx.request_repaint_of(egui::ViewportId::ROOT);
@@ -616,9 +622,8 @@ impl App {
             // Windows : s'ouvrir d'emblée sur son écran et à sa taille
             // (sinon : écran principal, et un carré visible avant le plein écran).
             if let Some(e) = ecran {
-                fenetre = fenetre
-                    .with_position([e.x as f32 / e.f, e.y as f32 / e.f])
-                    .with_inner_size([e.w as f32 / e.f, e.h as f32 / e.f]);
+                let (position, taille) = capture::fenetre_sur(e, ctx.zoom_factor());
+                fenetre = fenetre.with_position(position).with_inner_size(taille);
             }
             let ici = ctx.show_viewport_immediate(
                 egui::ViewportId::from_hash_of(("selection-zone", i)),
@@ -658,9 +663,13 @@ impl App {
         let ppp = ctx.pixels_per_point();
         let (largeur, hauteur) = match zone {
             Some([_, _, w, h]) => (w, h),
-            None => ctx
-                .input(|i| i.viewport().monitor_size)
-                .map_or((1920, 1080), |m| ((m.x * ppp) as u32, (m.y * ppp) as u32)),
+            // Windows : l'écran filmé, qui n'est pas forcément celui du widget.
+            None => match capture::ecran().filter(|_| cfg!(windows)) {
+                Some(e) => (e.w, e.h),
+                None => ctx
+                    .input(|i| i.viewport().monitor_size)
+                    .map_or((1920, 1080), |m| ((m.x * ppp) as u32, (m.y * ppp) as u32)),
+            },
         };
         let filigrane = self
             .filigrane
@@ -689,9 +698,16 @@ impl App {
                 let (ox, oy) = capture::ecran()
                     .filter(|_| cfg!(windows))
                     .map_or((0, 0), |e| (e.x, e.y));
+                // Nouvelle fenêtre : sous Windows, egui convertit sa position
+                // avec l'échelle de l'écran principal (voir capture::fenetre_sur).
+                let ech = if cfg!(windows) {
+                    capture::echelle_principale() * ctx.zoom_factor()
+                } else {
+                    ppp
+                };
                 b.placer(
-                    (ox + x as i32) as f32 / ppp + 24.0,
-                    (oy + (y + h) as i32) as f32 / ppp - cote / ppp - 24.0,
+                    (ox + x as i32) as f32 / ech + 24.0,
+                    (oy + (y + h) as i32) as f32 / ech - cote / ppp - 24.0,
                 );
             }
         }

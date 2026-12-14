@@ -406,10 +406,16 @@ mod tests {
         let d = lire_reponse(json).unwrap();
         assert_eq!((d.tag.as_str(), d.version.as_str()), ("v0.9.0", "0.9.0"));
         // Lancé par cargo (target/release) : copie décompressée Linux.
+        // (Sous Windows : le zip Windows.)
+        let (attendu, taille) = if cfg!(windows) {
+            ("capto-0.9.0-windows-x86_64.zip", 5_000_000)
+        } else {
+            ("capto-0.9.0-linux-x86_64.tar.gz", 6_000_000)
+        };
         let (nom, adresse) = d.paquet.unwrap();
-        assert_eq!(nom, "capto-0.9.0-linux-x86_64.tar.gz");
+        assert_eq!(nom, attendu);
         assert!(adresse.ends_with(&nom));
-        assert_eq!(d.taille, Some(6_000_000));
+        assert_eq!(d.taille, Some(taille));
         assert!(lire_reponse("{}").is_none());
     }
 

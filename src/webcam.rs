@@ -148,7 +148,9 @@ impl Bulle {
 
     /// Où poser la bulle à son apparition (en points).
     pub fn placer(&mut self, x: f32, y: f32) {
-        self.position = Some([x.max(0.0), y.max(0.0)]);
+        // Pas de plancher à 0 : sous Windows, un écran à gauche du
+        // principal a des coordonnées négatives.
+        self.position = Some([x, y]);
     }
 
     pub fn erreur(&self) -> Option<String> {

@@ -142,6 +142,10 @@ fn main() -> eframe::Result {
 
     let options = eframe::NativeOptions {
         viewport,
+        // Windows : chaque fenêtre (widget, une sélection par écran…) attendait
+        // le balayage de l'écran à tour de rôle ; avec trois écrans, le tracé
+        // de la zone tombait vers 15 images/s. egui ne redessine qu'au besoin.
+        vsync: !cfg!(windows),
         ..Default::default()
     };
 

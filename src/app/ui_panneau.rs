@@ -170,8 +170,10 @@ impl App {
             Some(Choix::Delai) => self.delai_suivant(),
             Some(Choix::Fermer) => self.panneau = None,
             Some(Choix::Capture(mode)) => {
-                self.panneau = None;
+                // Panneau encore là pendant lancer_capture : il compte parmi
+                // les fenêtres dont il faut attendre l'effacement.
                 self.lancer_capture(ctx, mode);
+                self.panneau = None;
             }
             Some(Choix::Ouvrir) => {
                 self.panneau = None;
