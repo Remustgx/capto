@@ -1,7 +1,7 @@
 //! Prise de la capture, selon le système.
 //!
 //! - Linux (Wayland) : portail XDG.
-//!   - Zone / Écran : capture plein écran sans dialogue (la zone est ensuite
+//!   - Zone : capture plein écran sans dialogue (la zone est ensuite
 //!     tracée dans notre propre sélecteur, voir `selection.rs`).
 //!   - Fenêtre : sélecteur interactif de GNOME.
 //! - Windows : capture du premier écran avec `xcap`.
@@ -12,11 +12,9 @@ use image::RgbaImage;
 pub enum ModeCapture {
     Zone,
     Fenetre,
-    Ecran,
-    /// Choix de la zone à filmer (même capture que Zone).
+    /// Choix de la zone à filmer (même capture que Zone ; « Plein écran »
+    /// dans la sélection pour tout l'écran).
     Video,
-    /// Vidéo de tout l'écran, sans tracer de zone.
-    VideoEcran,
 }
 
 impl ModeCapture {
@@ -24,9 +22,7 @@ impl ModeCapture {
         match texte {
             "zone" => Some(Self::Zone),
             "fenetre" => Some(Self::Fenetre),
-            "ecran" => Some(Self::Ecran),
             "video" => Some(Self::Video),
-            "video-ecran" => Some(Self::VideoEcran),
             _ => None,
         }
     }

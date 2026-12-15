@@ -147,7 +147,7 @@ fn rectangle(etat: &Etat) -> Option<[i32; 4]> {
 /// Redessine la fenêtre `i`.
 fn dessiner(etat: &mut Etat, i: usize) {
     let r = rectangle(etat);
-    let (souris, pour_video) = (etat.souris, etat.pour_video);
+    let (souris, pour_video, en_glisser) = (etat.souris, etat.pour_video, etat.debut.is_some());
     // Les dimensions s'affichent sur l'écran où commence la zone (sinon celui de la souris).
     let ecran_du_coin = r.and_then(|[x0, y0, ..]| etat.fenetres.iter().position(|f| dedans(&f.ecran, [x0, y0])));
     let f = &mut etat.fenetres[i];
@@ -184,20 +184,6 @@ fn dessiner(etat: &mut Etat, i: usize) {
             let haut = if y0 as f32 > 24.0 * echelle { y0 as f32 - 22.0 * echelle } else { y1 as f32 + 4.0 * echelle };
             etiquette(t, x0.max(0) as f32, haut, &texte, police);
         }
-    } else if ici {
-        let aide = if pour_video {
-            t!(
-                "Vidéo — glisser : zone à filmer · Entrée ou Espace : tout l'écran · Échap : annuler",
-                "Video — drag: area to record · Enter or Space: full screen · Esc: cancel"
-            )
-        } else {
-            t!(
-                "Glisser : zone · Entrée ou Espace : tout l'écran · Échap : annuler",
-                "Drag: area · Enter or Space: full screen · Esc: cancel"
-            )
-        };
-        let (lt, _) = Toile::mesurer(aide, police);
-        etiquette(t, (w as f32 - lt) / 2.0, 24.0 * echelle, aide, police);
     }
 
     // Réticule et loupe, sur l'écran de la souris.
@@ -211,7 +197,73 @@ fn dessiner(etat: &mut Etat, i: usize) {
         }
         loupe(t, &f.clair, mx, my, echelle, accent, blanc);
     }
+
+    // La petite barre « Plein écran / Annuler », par-dessus le reste.
+    if let Some([fond, plein, annuler]) = barre(&e, souris, en_glisser) {
+        let police = TAILLE_BARRE * echelle;
+        t.rectangle(fond, 14.0 * echelle, [0, 0, 0, 215]);
+        for (b, texte, couleur) in [
+            (plein, t!("Plein écran (Entrée)", "Full screen (Enter)"), accent),
+            (annuler, t!("Annuler (Échap)", "Cancel (Esc)"), [70, 70, 70, 255]),
+        ] {
+            let survol = sur(b, [mx as f32, my as f32]);
+            let c = if survol { couleur.map(|v| v.saturating_add(35)) } else { couleur };
+            t.rectangle(b, 9.0 * echelle, c);
+            let (lt, ht) = Toile::mesurer(texte, police);
+            t.texte((b.0 + b.2 - lt) / 2.0, (b.1 + b.3 - ht) / 2.0, texte, police, blanc);
+        }
+        let aide = if pour_video {
+            t!("ou glisser pour choisir la zone à filmer", "or drag to choose the area to record")
+        } else {
+            t!("ou glisser pour choisir une zone", "or drag to choose an area")
+        };
+        let (lt, _) = Toile::mesurer(aide, police * 0.9);
+        t.texte((w as f32 - lt) / 2.0, fond.3 - police * 1.5, aide, police * 0.9, [220, 220, 220, 255]);
+    }
     f.calque.afficher();
+}
+
+/// Taille du texte de la barre, en points.
+const TAILLE_BARRE: f32 = 20.0;
+
+/// La barre de l'écran `e` (sous la souris, hors glisser), en pixels de cet
+/// écran : [fond, bouton Plein écran, bouton Annuler].
+fn barre(e: &Ecran, souris: [i32; 2], en_glisser: bool) -> Option<[(f32, f32, f32, f32); 3]> {
+    if en_glisser || !dedans(e, souris) {
+        return None;
+    }
+    let s = e.f.max(1.0);
+    let police = TAILLE_BARRE * s;
+    let (m, ecart) = (0.8 * police, 0.6 * police);
+    let (l1, h) = Toile::mesurer(t!("Plein écran (Entrée)", "Full screen (Enter)"), police);
+    let (l2, _) = Toile::mesurer(t!("Annuler (Échap)", "Cancel (Esc)"), police);
+    let (b1, b2, bh) = (l1 + 2.0 * m, l2 + 2.0 * m, h + m);
+    let largeur = b1 + b2 + 3.0 * ecart;
+    let (x0, y0) = ((e.w as f32 - largeur) / 2.0, 16.0 * s);
+    let haut_boutons = y0 + ecart;
+    let fond = (x0, y0, x0 + largeur, haut_boutons + bh + ecart + 1.5 * police);
+    let plein = (x0 + ecart, haut_boutons, x0 + ecart + b1, haut_boutons + bh);
+    let annuler = (plein.2 + ecart, haut_boutons, plein.2 + ecart + b2, haut_boutons + bh);
+    Some([fond, plein, annuler])
+}
+
+fn sur(b: (f32, f32, f32, f32), [x, y]: [f32; 2]) -> bool {
+    x >= b.0 && x < b.2 && y >= b.1 && y < b.3
+}
+
+/// Le bouton de la barre sous `point` (bureau) : Some(true) = Plein écran,
+/// Some(false) = Annuler.
+fn bouton_sous(etat: &Etat, point: [i32; 2]) -> Option<bool> {
+    let e = etat.fenetres.iter().map(|f| f.ecran).find(|e| dedans(e, point))?;
+    let [_, plein, annuler] = barre(&e, point, etat.debut.is_some())?;
+    let p = [(point[0] - e.x) as f32, (point[1] - e.y) as f32];
+    if sur(plein, p) {
+        Some(true)
+    } else if sur(annuler, p) {
+        Some(false)
+    } else {
+        None
+    }
 }
 
 /// Contour de `b` (x0, y0, x1, y1), à l'intérieur, épais de `ep` pixels.
@@ -356,7 +408,9 @@ unsafe extern "system" fn procedure(h: isize, m: u32, w: usize, l: isize) -> isi
     const IDC_CROSS: usize = 32515;
 
     if m == WM_SETCURSOR {
-        SetCursor(LoadCursorW(0, IDC_CROSS));
+        const IDC_HAND: usize = 32649;
+        let main = ETAT.with(|e| e.try_borrow().is_ok_and(|e| e.ouvert && bouton_sous(&e, e.souris).is_some()));
+        SetCursor(LoadCursorW(0, if main { IDC_HAND } else { IDC_CROSS }));
         return 1;
     }
     // Un message envoyé pendant qu'on traite le précédent (ShowWindow,
@@ -387,6 +441,11 @@ unsafe extern "system" fn procedure(h: isize, m: u32, w: usize, l: isize) -> isi
                 rafraichir(etat, avant, zone);
             }
             WM_LBUTTONDOWN => {
+                match bouton_sous(etat, point) {
+                    Some(true) => return { tout_l_ecran(etat); true },
+                    Some(false) => return { conclure(etat, Issue::Annulee, None); true },
+                    None => {}
+                }
                 SetCapture(h);
                 etat.debut = Some(point);
                 etat.fin = Some(point);

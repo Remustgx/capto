@@ -570,12 +570,12 @@ impl App {
         }
         // Pendant un enregistrement : « Vidéo » l'arrête, le reste attend.
         if let Some(e) = self.enregistrement.as_mut() {
-            if matches!(mode, ModeCapture::Video | ModeCapture::VideoEcran) {
+            if matches!(mode, ModeCapture::Video) {
                 e.arreter();
             }
             return;
         }
-        if matches!(mode, ModeCapture::Video | ModeCapture::VideoEcran) {
+        if matches!(mode, ModeCapture::Video) {
             if let Err(e) = video::verifier_outils() {
                 self.statut = e;
                 self.onglet = Onglet::Videos;
@@ -659,11 +659,6 @@ impl App {
                     issue: Arc::default(),
                     pour_video,
                 };
-            }
-            // La capture a seulement servi à choisir l'écran (Windows) : on filme tout.
-            Ok(_) if mode == ModeCapture::VideoEcran => {
-                self.etape = Etape::Repos;
-                self.demarrer_video(ctx, None);
             }
             Ok(mut images) => {
                 self.etape = Etape::Repos;
@@ -1756,12 +1751,6 @@ impl App {
                 {
                     mode = Some(ModeCapture::Fenetre);
                 }
-                if theme::bouton(ui, Icone::Ecran, None, Genre::Normal)
-                    .on_hover_text(t!("Tout l'écran", "Full screen"))
-                    .clicked()
-                {
-                    mode = Some(ModeCapture::Ecran);
-                }
                 if theme::bouton(ui, Icone::Video, None, Genre::Normal)
                     .on_hover_text(t!("Vidéo (zone ou écran entier)", "Video (area or full screen)"))
                     .clicked()
@@ -1968,9 +1957,6 @@ impl App {
                             .clicked()
                     {
                         mode = Some(ModeCapture::Fenetre);
-                    }
-                    if theme::bouton(ui, Icone::Ecran, Some(t!("Écran", "Screen")), Genre::Normal).clicked() {
-                        mode = Some(ModeCapture::Ecran);
                     }
                     if theme::bouton(ui, Icone::Video, Some(t!("Vidéo", "Video")), Genre::Normal)
                         .on_hover_text(t!("Filmer une zone ou l'écran entier (MP4)", "Record an area or the full screen (MP4)"))

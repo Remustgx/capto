@@ -547,10 +547,8 @@ impl App {
                             egui::Grid::new("raccourcis").num_columns(2).show(ui, |ui| {
                                 for (nom, valeur) in [
                                     (t!("Zone", "Area"), &mut rc.zone),
-                                    (t!("Écran entier", "Full screen"), &mut rc.ecran),
                                     (t!("Fenêtre", "Window"), &mut rc.fenetre),
                                     (t!("Vidéo (démarrer / arrêter)", "Video (start / stop)"), &mut rc.video),
-                                    (t!("Vidéo plein écran", "Full-screen video"), &mut rc.video_ecran),
                                 ] {
                                     ui.label(nom);
                                     ui.horizontal(|ui| {

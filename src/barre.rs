@@ -26,7 +26,6 @@ fn entrees(enregistre: bool, pause: bool) -> Vec<(&'static str, &'static str)> {
         v.extend([
             ("zone", t!("Zone", "Area")),
             ("fenetre", t!("Fenêtre", "Window")),
-            ("ecran", t!("Écran", "Screen")),
             ("video", t!("Vidéo", "Video")),
             ("", ""),
             ("afficher", t!("Ouvrir Capto", "Open Capto")),

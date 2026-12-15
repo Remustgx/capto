@@ -319,20 +319,16 @@ impl Default for Webcam {
 #[serde(default)]
 pub struct Raccourcis {
     pub zone: String,
-    pub ecran: String,
     pub fenetre: String,
     pub video: String,
-    pub video_ecran: String,
 }
 
 impl Default for Raccourcis {
     fn default() -> Self {
         Self {
             zone: "Print".to_string(),
-            ecran: "<Shift>Print".to_string(),
             fenetre: "<Alt>Print".to_string(),
             video: "<Ctrl>Print".to_string(),
-            video_ecran: "<Ctrl><Shift>Print".to_string(),
         }
     }
 }

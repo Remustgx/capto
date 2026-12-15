@@ -140,9 +140,6 @@ impl App {
                             {
                                 choix = Some(Choix::Capture(ModeCapture::Fenetre));
                             }
-                            if theme::bouton(ui, Icone::Ecran, Some(t!("Écran", "Screen")), Genre::Normal).clicked() {
-                                choix = Some(Choix::Capture(ModeCapture::Ecran));
-                            }
                             if theme::bouton(ui, Icone::Video, Some(t!("Vidéo", "Video")), Genre::Normal).clicked() {
                                 choix = Some(Choix::Capture(ModeCapture::Video));
                             }

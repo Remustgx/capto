@@ -1,5 +1,5 @@
-//! Raccourcis clavier dans GNOME : un par action (zone, écran, fenêtre,
-//! vidéo), chacun lance `capto --zone`, `capto --ecran`, etc.
+//! Raccourcis clavier dans GNOME : un par action (zone, fenêtre, vidéo),
+//! chacun lance `capto --zone`, `capto --fenetre` ou `capto --video`.
 
 use crate::reglages::Raccourcis;
 
@@ -21,13 +21,11 @@ mod imp {
     ];
 
     /// (sous-chemin, nom affiché dans GNOME, option de Capto)
-    fn actions() -> [(&'static str, &'static str, &'static str); 5] {
+    fn actions() -> [(&'static str, &'static str, &'static str); 3] {
         [
             ("capto", t!("Capto (zone)", "Capto (area)"), "--zone"),
-            ("capto-ecran", t!("Capto (écran)", "Capto (screen)"), "--ecran"),
             ("capto-fenetre", t!("Capto (fenêtre)", "Capto (window)"), "--fenetre"),
             ("capto-video", t!("Capto (vidéo)", "Capto (video)"), "--video"),
-            ("capto-video-ecran", t!("Capto (vidéo plein écran)", "Capto (full-screen video)"), "--video-ecran"),
         ]
     }
 
@@ -79,7 +77,7 @@ mod imp {
 
     pub fn installer(r: &Raccourcis) -> Result<String, String> {
         let exe = exe()?;
-        let touches = [&r.zone, &r.ecran, &r.fenetre, &r.video, &r.video_ecran];
+        let touches = [&r.zone, &r.fenetre, &r.video];
         let voulues: Vec<String> = touches
             .iter()
             .map(|t| t.trim().to_string())
@@ -110,6 +108,8 @@ mod imp {
                 .into_iter()
                 .filter(|c| !ANCIENS.iter().any(|a| c.ends_with(a)))
                 .filter(|c| !actions().iter().any(|(id, ..)| *c == chemin(id)))
+                // Modes « écran » retirés (0.11.8) : la sélection a son bouton Plein écran.
+                .filter(|c| !["capto-ecran", "capto-video-ecran"].iter().any(|id| *c == chemin(id)))
                 .collect();
 
         // 3. Décrire chaque raccourci de Capto.
@@ -147,10 +147,8 @@ mod imp {
             // Ancienne version : on réinstalle la touche Impr. écran seule.
             return installer(&Raccourcis {
                 zone: "Print".to_string(),
-                ecran: String::new(),
                 fenetre: String::new(),
                 video: String::new(),
-                video_ecran: String::new(),
             })
             .map(|_| ());
         }
@@ -261,10 +259,8 @@ mod win {
             let mut erreurs = Vec::new();
             for (touche, commande) in [
                 (&r.zone, "zone"),
-                (&r.ecran, "ecran"),
                 (&r.fenetre, "fenetre"),
                 (&r.video, "video"),
-                (&r.video_ecran, "video-ecran"),
             ] {
                 if touche.trim().is_empty() {
                     continue;

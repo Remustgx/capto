@@ -29,7 +29,6 @@ pub enum Icone {
     Fermer,
     Zone,
     Fenetre,
-    Ecran,
     Minuteur,
     Fleche,
     Rectangle,
@@ -223,15 +222,6 @@ pub fn dessiner(p: &Painter, r: Rect, icone: Icone, c: Color32) {
                 trait_,
             );
             p.rect_filled(Rect::from_min_max(pt(2.0, 3.0), pt(16.0, 6.5)), 1.5 * s, c);
-        }
-        Icone::Ecran => {
-            p.rect_stroke(
-                Rect::from_min_max(pt(1.5, 2.5), pt(16.5, 12.5)),
-                1.5 * s,
-                trait_,
-            );
-            ligne(vec![pt(9.0, 12.5), pt(9.0, 15.5)]);
-            ligne(vec![pt(5.5, 15.5), pt(12.5, 15.5)]);
         }
         Icone::Minuteur => {
             p.circle_stroke(pt(9.0, 10.0), 6.5 * s, trait_);

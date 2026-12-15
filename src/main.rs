@@ -40,7 +40,7 @@ use eframe::egui;
 
 fn main() -> eframe::Result {
     // Options :
-    //   --zone / --fenetre / --ecran   lance une capture (touche Impr. écran)
+    //   --zone / --fenetre / --video lance une capture (touche Impr. écran)
     //   --principale                   démarre sur la grande fenêtre
     let args: Vec<String> = std::env::args().skip(1).collect();
 
@@ -63,9 +63,7 @@ fn main() -> eframe::Result {
     let message = match commande {
         Some(ModeCapture::Zone) => "zone",
         Some(ModeCapture::Fenetre) => "fenetre",
-        Some(ModeCapture::Ecran) => "ecran",
         Some(ModeCapture::Video) => "video",
-        Some(ModeCapture::VideoEcran) => "video-ecran",
         None => "afficher",
     };
     // Lancé par une mise à jour : l'ancien Capto est en train de se fermer,

@@ -1,7 +1,7 @@
 //! Sélecteur de zone façon Screenpresso : l'écran est figé, on trace un
 //! rectangle. Loupe et dimensions en direct.
 //!
-//! Glisser = choisir la zone · Entrée ou Espace = tout l'écran · Échap / clic droit = annuler
+//! Glisser = choisir la zone · Plein écran (bouton, Entrée ou Espace) = tout l'écran · Annuler (bouton, Échap, clic droit)
 
 use eframe::egui::{self, pos2, vec2, Color32, FontId, Pos2, Rect, Sense, Stroke};
 use image::RgbaImage;
@@ -136,21 +136,58 @@ impl Selection {
                     }
                     None => {
                         peintre.rect_filled(ecran, 0.0, voile);
-                        etiquette(
-                            peintre,
-                            ecran.center_top() + vec2(-210.0, 24.0),
-                            if self.pour_video {
-                                t!(
-                                    "Vidéo — glisser : zone à filmer · Entrée ou Espace : tout l'écran · Échap : annuler",
-                                    "Video — drag: area to record · Enter or Space: full screen · Esc: cancel"
-                                )
-                            } else {
-                                t!(
-                                    "Glisser : zone · Entrée ou Espace : tout l'écran · Échap : annuler",
-                                    "Drag: area · Enter or Space: full screen · Esc: cancel"
-                                )
-                            },
+                        // La barre « Plein écran / Annuler » (comme le sélecteur Windows).
+                        let police = FontId::proportional(20.0);
+                        let texte = |t: &str, c| peintre.layout_no_wrap(t.to_string(), police.clone(), c);
+                        let (g1, g2) = (
+                            texte(t!("Plein écran (Entrée)", "Full screen (Enter)"), Color32::WHITE),
+                            texte(t!("Annuler (Échap)", "Cancel (Esc)"), Color32::WHITE),
                         );
+                        let aide = texte(
+                            if self.pour_video {
+                                t!("ou glisser pour choisir la zone à filmer", "or drag to choose the area to record")
+                            } else {
+                                t!("ou glisser pour choisir une zone", "or drag to choose an area")
+                            },
+                            Color32::from_gray(220),
+                        );
+                        let (m, ecart) = (16.0, 12.0);
+                        let (b1, b2) = (g1.size() + vec2(2.0 * m, m), g2.size() + vec2(2.0 * m, m));
+                        let largeur = b1.x + b2.x + 3.0 * ecart;
+                        let haut = ecran.min.y + 16.0;
+                        let fond = Rect::from_min_size(
+                            pos2(ecran.center().x - largeur / 2.0, haut),
+                            vec2(largeur, b1.y + 3.0 * ecart + aide.size().y),
+                        );
+                        let plein = Rect::from_min_size(fond.min + vec2(ecart, ecart), b1);
+                        let annuler = Rect::from_min_size(pos2(plein.max.x + ecart, plein.min.y), b2);
+                        peintre.rect_filled(fond, 14.0, Color32::from_black_alpha(215));
+                        let souris = ctx.input(|i| i.pointer.hover_pos());
+                        for (b, g, c) in [(plein, g1, accent), (annuler, g2, Color32::from_gray(70))] {
+                            let survol = souris.is_some_and(|p| b.contains(p));
+                            if survol {
+                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            let c = if survol { Color32::from_rgb(c.r().saturating_add(35), c.g().saturating_add(35), c.b().saturating_add(35)) } else { c };
+                            peintre.rect_filled(b, 9.0, c);
+                            peintre.galley(b.center() - g.size() / 2.0, g, Color32::WHITE);
+                        }
+                        peintre.galley(
+                            pos2(fond.center().x - aide.size().x / 2.0, plein.max.y + ecart),
+                            aide,
+                            Color32::WHITE,
+                        );
+                        if rep.clicked() {
+                            let p = rep.interact_pointer_pos();
+                            if p.is_some_and(|p| plein.contains(p)) {
+                                issue = Issue::Validee(self.image.clone(), None);
+                                return;
+                            }
+                            if p.is_some_and(|p| annuler.contains(p)) {
+                                issue = Issue::Annulee;
+                                return;
+                            }
+                        }
                     }
                 }
 
