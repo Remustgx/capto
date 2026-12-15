@@ -45,6 +45,8 @@ pub enum Icone {
     Reglages,
     Editer,
     Agrandir,
+    /// Pile de photos : ouvrir l'historique.
+    Galerie,
 }
 
 pub fn dessiner(p: &Painter, r: Rect, icone: Icone, c: Color32) {
@@ -164,6 +166,8 @@ pub fn dessiner(p: &Painter, r: Rect, icone: Icone, c: Color32) {
                 c,
                 Stroke::NONE,
             ));
+            // Le point rouge « REC » : on comprend tout de suite qu'on filme.
+            p.circle_filled(pt(6.75, 9.0), 2.3 * s, Color32::from_rgb(240, 72, 72));
         }
         Icone::Stop => {
             p.rect_filled(Rect::from_min_max(pt(4.0, 4.0), pt(14.0, 14.0)), 2.0 * s, c);
@@ -409,6 +413,14 @@ pub fn dessiner(p: &Painter, r: Rect, icone: Icone, c: Color32) {
                 pt(6.5, 14.5),
             ]);
             ligne(vec![pt(10.5, 4.5), pt(13.5, 7.5)]);
+        }
+        Icone::Galerie => {
+            // La photo de derrière (on n'en voit que deux bords)…
+            ligne(vec![pt(5.5, 2.5), pt(15.5, 2.5), pt(15.5, 12.0)]);
+            // … et celle de devant : une montagne et un soleil.
+            p.rect_stroke(Rect::from_min_max(pt(2.5, 5.5), pt(12.5, 15.5)), 1.5 * s, trait_);
+            ligne(vec![pt(3.0, 14.5), pt(6.0, 10.5), pt(8.5, 13.0), pt(10.0, 11.5), pt(12.0, 14.0)]);
+            p.circle_filled(pt(9.8, 8.4), 1.2 * s, c);
         }
         Icone::Agrandir => {
             ligne(vec![pt(10.0, 2.5), pt(15.5, 2.5), pt(15.5, 8.0)]);

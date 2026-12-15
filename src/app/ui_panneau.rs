@@ -131,7 +131,7 @@ impl App {
                         });
                         ui.add_space(8.0);
                         ui.horizontal(|ui| {
-                            if theme::bouton(ui, Icone::Zone, Some(t!("Zone", "Area")), Genre::Actif).clicked() {
+                            if theme::bouton(ui, Icone::Zone, Some(t!("Image", "Image")), Genre::Actif).clicked() {
                                 choix = Some(Choix::Capture(ModeCapture::Zone));
                             }
                             if cfg!(target_os = "linux")

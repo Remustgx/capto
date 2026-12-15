@@ -44,7 +44,7 @@ type ResultatCapture = Result<Vec<(Option<capture::Ecran>, RgbaImage)>, String>;
 
 /// Languette repliée, collée en haut de l'écran.
 pub const WIDGET_REPLIE: [f32; 2] = [150.0, 14.0];
-/// Barre dépliée au survol.
+/// Barre dépliée au survol (largeur de départ : elle prend ensuite celle de son contenu).
 const WIDGET_DEPLIE: [f32; 2] = [415.0, 52.0];
 const TAILLE_FENETRE: [f32; 2] = [1150.0, 760.0];
 /// Choix du retardateur, en secondes.
@@ -199,6 +199,8 @@ pub struct App {
     widget_deplie: bool,
     widget_place: bool,
     widget_glisse: bool,
+    /// Largeur du widget déplié, mesurée sur son contenu.
+    widget_largeur: f32,
     widget_centre_x: f32,
     widget_haut: f32,
     widget_quitte: Option<Instant>,
@@ -351,6 +353,7 @@ impl App {
             widget_deplie: false,
             widget_place: false,
             widget_glisse: false,
+            widget_largeur: WIDGET_DEPLIE[0],
             widget_centre_x: 0.0,
             widget_haut: 0.0,
             widget_quitte: None,
@@ -1622,7 +1625,7 @@ impl App {
 
     fn placer_widget(&self, ctx: &egui::Context) {
         let taille = if self.widget_deplie {
-            WIDGET_DEPLIE
+            [self.widget_largeur, WIDGET_DEPLIE[1]]
         } else {
             WIDGET_REPLIE
         };
@@ -1662,7 +1665,7 @@ impl App {
             } else if self.widget_glisse {
                 // L'utilisateur l'a déplacé : on retient le nouvel endroit.
                 if let Some(r) = ctx.input(|i| i.viewport().outer_rect) {
-                    if (r.width() - WIDGET_DEPLIE[0]).abs() < 2.0 {
+                    if (r.width() - self.widget_largeur).abs() < 2.0 {
                         self.widget_centre_x = r.center().x;
                         self.widget_haut = r.top();
                     }
@@ -1709,6 +1712,7 @@ impl App {
         let mut mode: Option<ModeCapture> = None;
         let mut ouvrir = false;
         let mut glisse = false;
+        let mut fin = 0.0_f32;
         let mut changer_delai = false;
         let delai = self.delai;
 
@@ -1738,8 +1742,8 @@ impl App {
                     .on_hover_cursor(egui::CursorIcon::Grab)
                     .on_hover_text(t!("Glisser pour déplacer", "Drag to move"));
 
-                if theme::bouton(ui, Icone::Zone, Some(t!("Zone", "Area")), Genre::Principal)
-                    .on_hover_text(t!("Tracer un rectangle (Impr. écran)", "Draw a rectangle (Print Screen)"))
+                if theme::bouton(ui, Icone::Zone, Some(t!("Image", "Image")), Genre::Principal)
+                    .on_hover_text(t!("Capturer une zone ou tout l'écran (Impr. écran)", "Capture an area or the full screen (Print Screen)"))
                     .clicked()
                 {
                     mode = Some(ModeCapture::Zone);
@@ -1751,8 +1755,8 @@ impl App {
                 {
                     mode = Some(ModeCapture::Fenetre);
                 }
-                if theme::bouton(ui, Icone::Video, None, Genre::Normal)
-                    .on_hover_text(t!("Vidéo (zone ou écran entier)", "Video (area or full screen)"))
+                if theme::bouton(ui, Icone::Video, Some(t!("Vidéo", "Video")), Genre::Normal)
+                    .on_hover_text(t!("Filmer une zone ou tout l'écran", "Record an area or the full screen"))
                     .clicked()
                 {
                     mode = Some(ModeCapture::Video);
@@ -1772,14 +1776,21 @@ impl App {
                 if recent {
                     ui.label(RichText::new("✔").color(theme::VERT).size(16.0));
                 }
-                if theme::bouton(ui, Icone::Agrandir, None, Genre::Normal)
+                if theme::bouton(ui, Icone::Galerie, None, Genre::Normal)
                     .on_hover_text(t!("Ouvrir Capto (historique, réglages)", "Open Capto (history, settings)"))
                     .clicked()
                 {
                     ouvrir = true;
                 }
+                fin = ui.min_rect().right();
             });
         });
+        // Le widget prend la largeur de son contenu (marge 8 + bordure 1).
+        let largeur = (fin - ctx.screen_rect().left() + 9.0).ceil();
+        if fin > 0.0 && (largeur - self.widget_largeur).abs() > 1.0 {
+            self.widget_largeur = largeur;
+            self.placer_widget(ctx);
+        }
 
         if glisse {
             self.widget_glisse = true;
@@ -1946,8 +1957,8 @@ impl App {
                 ui.horizontal_centered(|ui| {
                     theme::entete_logo(ui);
                     ui.add_space(20.0);
-                    if theme::bouton(ui, Icone::Zone, Some(t!("Zone", "Area")), Genre::Principal)
-                        .on_hover_text(t!("Tracer un rectangle · Impr. écran", "Draw a rectangle · Print Screen"))
+                    if theme::bouton(ui, Icone::Zone, Some(t!("Image", "Image")), Genre::Principal)
+                        .on_hover_text(t!("Capturer une zone ou tout l'écran · Impr. écran", "Capture an area or the full screen · Print Screen"))
                         .clicked()
                     {
                         mode = Some(ModeCapture::Zone);

@@ -58,6 +58,48 @@ mod tests_infos {
         assert_eq!(super::lire_infos(texte), (Some(68.6), Some((996, 666))));
         assert_eq!(super::lire_infos("rien"), (None, None));
     }
+
+    /// Couper / Exporter sur une vraie vidéo (avec son), dans les 4 formats.
+    /// `CAPTO_VIDEO_TEST=chemin.mp4 cargo test -- --ignored` (ffmpeg dans le PATH) ;
+    /// la vidéo est copiée dans un dossier temporaire, l'original n'est pas touché.
+    #[test]
+    #[ignore]
+    fn couper_et_exporter_une_vraie_video() {
+        use super::*;
+        let Ok(source) = std::env::var("CAPTO_VIDEO_TEST") else { return };
+        let dossier = std::env::temp_dir().join("capto-test-montage");
+        let _ = std::fs::remove_dir_all(&dossier);
+        std::fs::create_dir_all(&dossier).unwrap();
+        let mp4 = dossier.join("video.mp4");
+        std::fs::copy(&source, &mp4).unwrap();
+        let (total, taille) = infos(&mp4);
+        let (total, (w, h)) = (total.expect("durée"), taille.expect("taille"));
+        assert!(total > 6.0, "il faut une vidéo de plus de 6 s");
+        assert!(image_a(&mp4, 3.0, 320).is_some_and(|i| i.width() == 320), "vignette");
+
+        for format in Format::TOUS {
+            let o = OptionsExport { format, ..Default::default() };
+            let sortie = exporter(&mp4, 2.0, 5.0, total, &o).unwrap_or_else(|e| panic!("{format:?} : {e}"));
+            let (d, t) = infos(&sortie);
+            let d = d.unwrap_or_else(|| panic!("{format:?} : durée illisible"));
+            println!("{format:?} → {} : {d:.2} s, {t:?}", sortie.display());
+            assert!(sortie.file_name().unwrap().to_string_lossy().contains("_coupee"));
+            assert!((d - 3.0).abs() < 0.25, "{format:?} : {d} s au lieu de 3");
+            if format != Format::Gif {
+                assert_eq!(t, Some((w / 2 * 2, h / 2 * 2)), "{format:?} : taille");
+            }
+        }
+        // Sans couper : « _export », toute la durée ; une 2e fois : « _2 ».
+        let o = OptionsExport::default();
+        let a = exporter(&mp4, 0.0, total, total, &o).unwrap();
+        let b = exporter(&mp4, 0.0, total, total, &o).unwrap();
+        assert!(a.ends_with("video_export.mp4") && b.ends_with("video_export_2.mp4"), "{a:?} {b:?}");
+        assert!((infos(&a).0.unwrap() - total).abs() < 0.25);
+        // Plus petit en 720p léger.
+        let o = OptionsExport { hauteur: 720, qualite: Qualite::Legere, ..Default::default() };
+        let c = exporter(&mp4, 2.0, 5.0, total, &o).unwrap();
+        assert_eq!(infos(&c).1.map(|t| t.1), Some(720.min(h)));
+    }
 }
 
 /// L'image de la vidéo à l'instant `t` (secondes).

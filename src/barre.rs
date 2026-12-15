@@ -24,7 +24,7 @@ fn entrees(enregistre: bool, pause: bool) -> Vec<(&'static str, &'static str)> {
             v.extend([("panneau", t!("Panneau Capto", "Capto panel")), ("", "")]);
         }
         v.extend([
-            ("zone", t!("Zone", "Area")),
+            ("zone", t!("Image", "Image")),
             ("fenetre", t!("Fenêtre", "Window")),
             ("video", t!("Vidéo", "Video")),
             ("", ""),
