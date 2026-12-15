@@ -5,11 +5,16 @@
 
 #[macro_use]
 mod langue;
+mod lecteur;
 mod app;
 mod barre;
 mod bibliotheque;
 mod bureau;
+#[cfg(windows)]
+mod calque;
 mod capture;
+#[cfg(windows)]
+mod selecteur;
 mod editeur;
 mod glisser;
 mod effets;

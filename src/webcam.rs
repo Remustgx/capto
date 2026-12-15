@@ -49,14 +49,23 @@ pub struct Bulle {
     image: Arc<Mutex<Option<Vec<u8>>>>,
     /// Message d'erreur si la caméra ne donne rien.
     erreur: Arc<Mutex<Option<String>>>,
+    #[cfg_attr(windows, allow(dead_code))] // Linux (fenêtre egui)
     texture: Option<egui::TextureHandle>,
     taille: u32,
+    #[cfg_attr(windows, allow(dead_code))]
     place: bool,
+    /// Windows : la fenêtre native de la bulle (voir `afficher`), et où la
+    /// poser à la prochaine image (pixels réels).
+    #[cfg(windows)]
+    fenetre: Option<crate::calque::Calque>,
+    #[cfg(windows)]
+    a_placer: Option<[i32; 2]>,
     /// Position voulue (en points), appliquée à la première image.
     position: Option<[f32; 2]>,
     /// Windows : pixels par point de l'écran de la bulle, pour qu'elle fasse
     /// `taille` pixels partout (elle grossissait de 25 % sur un écran à 125 %).
     /// Ailleurs : 1 (taille en points, comme avant).
+    #[cfg_attr(windows, allow(dead_code))]
     ppp: f32,
 }
 
@@ -117,7 +126,17 @@ impl Bulle {
                     if let Ok(mut i) = image.lock() {
                         *i = Some(tampon.clone());
                     }
-                    ctx.request_repaint_of(egui::ViewportId::from_hash_of(ID));
+                    // Windows : la bulle se dessine depuis la fenêtre principale.
+                    if cfg!(windows) {
+                        ctx.request_repaint();
+                    } else {
+                        // Windows : la bulle se dessine depuis la fenêtre principale.
+                    if cfg!(windows) {
+                        ctx.request_repaint();
+                    } else {
+                        ctx.request_repaint_of(egui::ViewportId::from_hash_of(ID));
+                    }
+                    }
                 }
             });
         }
@@ -141,6 +160,10 @@ impl Bulle {
             texture: None,
             taille,
             place: false,
+            #[cfg(windows)]
+            fenetre: None,
+            #[cfg(windows)]
+            a_placer: None,
             position: None,
             // Une nouvelle fenêtre est d'abord à l'échelle de l'écran principal.
             ppp: if cfg!(windows) {
@@ -167,7 +190,73 @@ impl Bulle {
         self.erreur.lock().ok().and_then(|e| e.clone())
     }
 
+    /// Windows : où poser la bulle (coin haut gauche, pixels réels).
+    #[cfg(windows)]
+    pub fn placer_px(&mut self, x: i32, y: i32) {
+        self.a_placer = Some([x, y]);
+    }
+
+    /// Windows : la bulle est une fenêtre native layered, dessinée sur le
+    /// CPU (comme les effets, `crate::calque`) : en fenêtre egui (OpenGL),
+    /// la transparence ne marchait pas, un carré noir l'entourait. On la
+    /// déplace en la glissant (toute la bulle sert de barre de titre).
+    #[cfg(windows)]
+    pub fn afficher(&mut self, _ctx: &egui::Context, accent: egui::Color32) {
+        let pixels = self.image.lock().ok().and_then(|mut i| i.take());
+        if self.fenetre.is_some() && pixels.is_none() && self.a_placer.is_none() {
+            return; // rien de neuf
+        }
+        let t = self.taille as i32;
+        if self.fenetre.is_none() {
+            // layered, toujours devant, pas dans la barre des tâches, ne prend pas le clavier.
+            const EX: u32 = 0x0008_0000 | 0x0000_0008 | 0x0000_0080 | 0x0800_0000;
+            let [x, y] = self.a_placer.unwrap_or_else(|| {
+                // Première fois : en bas à gauche de l'écran principal.
+                #[link(name = "user32")]
+                extern "system" {
+                    fn GetSystemMetrics(indice: i32) -> i32;
+                }
+                [40, unsafe { GetSystemMetrics(1) } - t - 90]
+            });
+            self.a_placer = Some([x, y]);
+            let titre = "Capto – webcam";
+            self.fenetre =
+                crate::calque::Calque::creer_avec("CaptoWebcam", procedure_bulle, EX, titre, x, y, t, t);
+        }
+        let Some(f) = self.fenetre.as_mut() else { return };
+        let toile = &mut f.toile;
+        toile.effacer();
+        let (c, rayon) = (t as f32 / 2.0, t as f32 / 2.0 - 1.0);
+        match &pixels {
+            // L'image, découpée en rond (bord adouci).
+            Some(p) if p.len() == (t * t * 4) as usize => {
+                for y in 0..t {
+                    for x in 0..t {
+                        let d = (x as f32 + 0.5 - c).hypot(y as f32 + 0.5 - c);
+                        let cov = (rayon - d + 0.5).clamp(0.0, 1.0);
+                        if cov > 0.0 {
+                            let i = ((y * t + x) * 4) as usize;
+                            let k = |v: u8| (v as f32 * cov).round() as u32;
+                            toile.px[(y * t + x) as usize] =
+                                k(255) << 24 | k(p[i]) << 16 | k(p[i + 1]) << 8 | k(p[i + 2]);
+                        }
+                    }
+                }
+            }
+            _ => toile.disque(c, c, rayon, [22, 24, 29, 255]), // la caméra démarre
+        }
+        toile.anneau(c, c, rayon - 1.5, 3.0, accent.to_array());
+        match self.a_placer.take() {
+            Some([x, y]) => {
+                f.placer(x, y);
+                unsafe { crate::calque::ShowWindow(f.hwnd, 4) }; // SW_SHOWNOACTIVATE
+            }
+            None => f.afficher_sur_place(),
+        }
+    }
+
     /// Dessine la bulle (fenêtre à part). À appeler à chaque image.
+    #[cfg(not(windows))]
     pub fn afficher(&mut self, ctx: &egui::Context, accent: egui::Color32) {
         if let Some(pixels) = self.image.lock().ok().and_then(|mut i| i.take()) {
             let t = self.taille as usize;
@@ -255,6 +344,17 @@ impl Bulle {
             }
         }
     }
+}
+
+/// Windows : toute la bulle se comporte comme une barre de titre (on la glisse).
+#[cfg(windows)]
+unsafe extern "system" fn procedure_bulle(h: isize, m: u32, w: usize, l: isize) -> isize {
+    const WM_NCHITTEST: u32 = 0x0084;
+    const HTCAPTION: isize = 2;
+    if m == WM_NCHITTEST {
+        return HTCAPTION;
+    }
+    crate::calque::DefWindowProcW(h, m, w, l)
 }
 
 impl Drop for Bulle {

@@ -98,6 +98,12 @@ pub fn caler_fenetre(titre: &str, e: &Ecran) -> bool {
 /// Windows : la souris est-elle sur l'écran `e` ?
 #[cfg(windows)]
 pub fn souris_sur(e: &Ecran) -> bool {
+    souris().is_some_and(|[x, y]| (e.x..e.x + e.w as i32).contains(&x) && (e.y..e.y + e.h as i32).contains(&y))
+}
+
+/// Windows : la position de la souris, en pixels du bureau.
+#[cfg(windows)]
+pub fn souris() -> Option<[i32; 2]> {
     #[repr(C)]
     struct Point {
         x: i32,
@@ -108,9 +114,7 @@ pub fn souris_sur(e: &Ecran) -> bool {
         fn GetCursorPos(p: *mut Point) -> i32;
     }
     let mut p = Point { x: 0, y: 0 };
-    let lu = unsafe { GetCursorPos(&mut p) != 0 };
-    lu && (e.x..e.x + e.w as i32).contains(&p.x)
-        && (e.y..e.y + e.h as i32).contains(&p.y)
+    (unsafe { GetCursorPos(&mut p) } != 0).then_some([p.x, p.y])
 }
 
 /// Position et taille (en points egui) d'une nouvelle fenêtre qui doit
@@ -264,5 +268,79 @@ mod imp {
 
     pub fn capturer(_mode: ModeCapture) -> Result<Vec<(Option<super::Ecran>, RgbaImage)>, String> {
         Err(t!("Système non pris en charge", "Unsupported system").to_string())
+    }
+}
+
+/// Windows : les images des écrans assemblées en une seule, chacune à sa
+/// place (pixels réels) ; ce qu'aucun écran ne couvre reste transparent.
+/// Rend aussi le rectangle couvert. Une seule fenêtre de sélection pour
+/// tous les écrans : Windows met ~350 ms à créer chaque fenêtre OpenGL.
+#[cfg(windows)]
+pub fn assembler(images: &[(Ecran, RgbaImage)]) -> (Ecran, RgbaImage) {
+    let x0 = images.iter().map(|(e, _)| e.x).min().unwrap_or(0);
+    let y0 = images.iter().map(|(e, _)| e.y).min().unwrap_or(0);
+    let x1 = images.iter().map(|(e, _)| e.x + e.w as i32).max().unwrap_or(0);
+    let y1 = images.iter().map(|(e, _)| e.y + e.h as i32).max().unwrap_or(0);
+    let mut tout = RgbaImage::new((x1 - x0) as u32, (y1 - y0) as u32);
+    for (e, i) in images {
+        image::imageops::replace(&mut tout, i, (e.x - x0) as i64, (e.y - y0) as i64);
+    }
+    let f = images.first().map_or(1.0, |(e, _)| e.f);
+    (Ecran { x: x0, y: y0, w: tout.width(), h: tout.height(), f }, tout)
+}
+
+/// Windows : une zone [x, y, l, h] tracée sur l'image assemblée (`tout`),
+/// ramenée à l'écran qui en contient le plus : cet écran, et la zone sur
+/// lui (rognée à ses bords). None si elle ne touche aucun écran.
+#[cfg(windows)]
+pub fn zone_sur_ecran(tout: &Ecran, ecrans: &[Ecran], [x, y, l, h]: [u32; 4]) -> Option<(Ecran, [u32; 4])> {
+    let (zx, zy) = (tout.x + x as i32, tout.y + y as i32);
+    let (zx1, zy1) = (zx + l as i32, zy + h as i32);
+    let commun = |e: &Ecran| {
+        let (ax, ay) = (zx.max(e.x), zy.max(e.y));
+        let (bx, by) = (zx1.min(e.x + e.w as i32), zy1.min(e.y + e.h as i32));
+        (bx > ax && by > ay).then(|| [ax, ay, bx, by])
+    };
+    let (e, [ax, ay, bx, by]) = ecrans
+        .iter()
+        .filter_map(|e| Some((*e, commun(e)?)))
+        .max_by_key(|(_, [ax, ay, bx, by])| (bx - ax) as i64 * (by - ay) as i64)?;
+    Some((e, [(ax - e.x) as u32, (ay - e.y) as u32, (bx - ax) as u32, (by - ay) as u32]))
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    fn ecran(x: i32, y: i32, w: u32, h: u32) -> Ecran {
+        Ecran { x, y, w, h, f: 1.0 }
+    }
+
+    #[test]
+    fn assemble_a_la_bonne_place() {
+        // Comme ici : un écran à gauche, le principal, un autre en dessous.
+        let gauche = ecran(-4, 0, 4, 2);
+        let principal = ecran(0, 0, 4, 2);
+        let bas = ecran(-2, 2, 4, 3);
+        let plein = |e: &Ecran, v| RgbaImage::from_pixel(e.w, e.h, image::Rgba([v, v, v, 255]));
+        let (tout, image) =
+            assembler(&[(gauche, plein(&gauche, 1)), (principal, plein(&principal, 2)), (bas, plein(&bas, 3))]);
+        assert_eq!((tout.x, tout.y, tout.w, tout.h), (-4, 0, 8, 5));
+        assert_eq!(image.get_pixel(0, 0).0, [1, 1, 1, 255]);
+        assert_eq!(image.get_pixel(7, 1).0, [2, 2, 2, 255]);
+        assert_eq!(image.get_pixel(2, 4).0, [3, 3, 3, 255]);
+        assert_eq!(image.get_pixel(0, 4).0[3], 0, "hors écran : transparent");
+    }
+
+    #[test]
+    fn zone_ramenee_a_l_ecran_qui_en_contient_le_plus() {
+        let tout = ecran(-100, 0, 200, 100);
+        let ecrans = [ecran(-100, 0, 100, 100), ecran(0, 0, 100, 100)];
+        // De x=-20 à x=+40 (sur l'image : 80..140) : surtout sur le principal.
+        let (e, zone) = zone_sur_ecran(&tout, &ecrans, [80, 10, 60, 20]).unwrap();
+        assert_eq!((e.x, zone), (0, [0, 10, 40, 20]));
+        // Entièrement sur l'écran de gauche.
+        let (e, zone) = zone_sur_ecran(&tout, &ecrans, [5, 5, 10, 10]).unwrap();
+        assert_eq!((e.x, zone), (-100, [5, 5, 10, 10]));
     }
 }

@@ -10,6 +10,7 @@ use crate::bibliotheque;
 use crate::capture::{self, ModeCapture};
 use crate::editeur::{self, Editeur};
 use crate::effets;
+use crate::lecteur;
 use crate::icones::{self, Icone};
 use crate::montage::{self, Montage, OptionsExport, Qualite};
 use crate::polices::Polices;
@@ -136,6 +137,9 @@ enum Etape {
         issue: Arc<Mutex<Option<(usize, selection::Issue)>>>,
         pour_video: bool,
     },
+    /// Windows : le sélecteur en fenêtres natives (`selecteur`).
+    #[cfg(windows)]
+    SelectionNative { pour_video: bool },
 }
 
 pub struct App {
@@ -210,6 +214,8 @@ pub struct App {
     /// Effets à l'écran pendant l'enregistrement (clics, halo, touches, roulette).
     options_effets: effets::OptionsEffets,
     session_effets: Option<effets::Session>,
+    /// Lecteur vidéo de l'onglet Vidéos (sur la vidéo choisie).
+    lecteur: Option<lecteur::Lecteur>,
     /// Compte à rebours demandé pour l'enregistrement qui se prépare.
     compte_prevu: bool,
     /// Début du compte à rebours affiché (l'enregistrement est en pause).
@@ -358,6 +364,7 @@ impl App {
             options_export: r.export,
             options_effets: r.effets_video,
             session_effets: None,
+            lecteur: None,
             compte_prevu: false,
             compte_debut: None,
             etat_effets: None,
@@ -387,11 +394,14 @@ impl App {
     /// Éclair blanc plein écran qui s'efface (traversable par la souris).
     fn afficher_flash(&mut self, ctx: &egui::Context) {
         let Some(debut) = self.flash_debut else {
+            #[cfg(windows)]
+            crate::calque::fermer("flash");
             return;
         };
         let t = debut.elapsed().as_secs_f32() / DUREE_FLASH.as_secs_f32();
         if t >= 1.0 {
             self.flash_debut = None;
+            ctx.request_repaint(); // une image de plus pour retirer la fenêtre
             return;
         }
         // Monte vite, redescend en douceur.
@@ -401,6 +411,17 @@ impl App {
             1.0 - (t - 0.15) / 0.85
         };
         let alpha = (opacite.clamp(0.0, 1.0) * 200.0) as u8;
+        // Windows : voir afficher_compte.
+        #[cfg(windows)]
+        {
+            let (x, y, w, h, _) = crate::calque::zone(ctx.pixels_per_point());
+            crate::calque::dessiner("flash", (x, y, w, h), |p| {
+                p.rectangle((0.0, 0.0, w as f32, h as f32), 0.0, Color32::from_white_alpha(alpha).to_array());
+            });
+            ctx.request_repaint_after(Duration::from_millis(16));
+            return;
+        }
+        #[allow(unreachable_code)]
         ctx.show_viewport_immediate(
             egui::ViewportId::from_hash_of("capto-flash"),
             egui::ViewportBuilder::default()
@@ -429,14 +450,15 @@ impl App {
 
     /// Gros chiffres 3, 2, 1 au centre de l'écran (traversable par la souris).
     fn afficher_compte(&mut self, ctx: &egui::Context) {
-        let Some(debut) = self.compte_debut else {
+        let t = self.compte_debut.map(|d| d.elapsed().as_secs_f32());
+        let Some(t) = t.filter(|t| *t < 3.0) else {
+            #[cfg(windows)]
+            crate::calque::fermer("départ");
+            if t.is_some() {
+                ctx.request_repaint();
+            }
             return;
         };
-        let t = debut.elapsed().as_secs_f32();
-        if t >= 3.0 {
-            ctx.request_repaint();
-            return;
-        }
         let chiffre = 3 - t as u32;
         let dans_la_seconde = t.fract();
         // Chaque chiffre arrive un peu grand, se pose, puis s'efface.
@@ -447,6 +469,26 @@ impl App {
             1.0
         };
         let accent = theme::accent();
+        // Windows : une fenêtre egui traversée par la souris s'affiche en
+        // blanc opaque, d'où une fenêtre Win32 à part (voir calque.rs).
+        #[cfg(windows)]
+        {
+            let (x, y, w, h, f) = crate::calque::zone(ctx.pixels_per_point());
+            crate::calque::dessiner("départ", (x, y, w, h), |p| {
+                let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
+                let rayon = 110.0 * echelle * f;
+                let a = |c: Color32, k: f32| c.gamma_multiply(opacite * k).to_array();
+                p.disque(cx, cy, rayon, a(Color32::from_rgb(22, 24, 29), 0.82));
+                p.anneau(cx, cy, rayon, 6.0 * f, a(accent, 1.0));
+                let texte = chiffre.to_string();
+                let taille = 130.0 * echelle * f;
+                let (tw, th) = crate::calque::Toile::mesurer(&texte, taille);
+                p.texte(cx - tw / 2.0, cy - th / 2.0, &texte, taille, a(Color32::WHITE, 1.0));
+            });
+            ctx.request_repaint_after(Duration::from_millis(16));
+            return;
+        }
+        #[allow(unreachable_code)]
         ctx.show_viewport_immediate(
             egui::ViewportId::from_hash_of("capto-compte"),
             egui::ViewportBuilder::default()
@@ -601,6 +643,14 @@ impl App {
                     || (cfg!(windows) && mode == ModeCapture::Fenetre) =>
             {
                 let pour_video = mode == ModeCapture::Video;
+                // Windows : le sélecteur natif (fenêtres prêtes en quelques ms).
+                #[cfg(windows)]
+                if images.iter().all(|(e, _)| e.is_some()) {
+                    let images = images.into_iter().filter_map(|(e, i)| Some((e?, i))).collect();
+                    crate::selecteur::ouvrir(ctx, images, pour_video);
+                    self.etape = Etape::SelectionNative { pour_video };
+                    return;
+                }
                 self.etape = Etape::Selection {
                     selecteurs: images
                         .into_iter()
@@ -624,6 +674,52 @@ impl App {
         }
     }
 
+    /// La fenêtre de sélection de l'écran `i` : son identifiant, son titre et
+    /// sa description.
+    fn fenetre_selection(
+        ctx: &egui::Context,
+        ecran: &Option<capture::Ecran>,
+        i: usize,
+    ) -> (egui::ViewportId, String, egui::ViewportBuilder) {
+        // Windows : un titre par écran, pour retrouver chaque fenêtre et la
+        // caler au pixel près (capture::caler_fenetre), sans « plein écran »
+        // (winit la laissait décalée sur un écran à 125 %). Repérée par la
+        // place de l'écran, pas par son rang : l'écran de la souris passe en
+        // dernier : par son rang, la fenêtre changerait d'écran d'une fois à l'autre.
+        let (id, titre) = match ecran {
+            Some(e) if cfg!(windows) => (
+                egui::ViewportId::from_hash_of(("selection-zone", e.x, e.y)),
+                tf!("{NOM} – sélection {},{}", "{NOM} – selection {},{}", e.x, e.y),
+            ),
+            _ => (
+                egui::ViewportId::from_hash_of(("selection-zone", i)),
+                tf!("{NOM} – sélection", "{NOM} – selection"),
+            ),
+        };
+        let mut fenetre = egui::ViewportBuilder::default()
+            .with_title(titre.clone())
+            .with_decorations(false)
+            .with_window_level(egui::WindowLevel::AlwaysOnTop);
+        match ecran {
+            // S'ouvrir d'emblée à peu près sur son écran (puis calée exactement).
+            // Cachée à sa création : Windows l'affichait d'abord vide (blanche)
+            // à une taille par défaut, en haut à gauche, avant de la placer.
+            // Elle n'apparaît qu'une fois calée et dessinée.
+            // (`active` doit suivre `visible` : egui 0.29 compare les deux.)
+            Some(e) if cfg!(windows) => {
+                let (position, taille) = capture::fenetre_sur(e, ctx.zoom_factor());
+                fenetre = fenetre
+                    .with_position(position)
+                    .with_inner_size(taille)
+                    .with_visible(false)
+                    .with_active(false)
+                    .with_taskbar(false);
+            }
+            _ => fenetre = fenetre.with_fullscreen(true),
+        }
+        (id, titre, fenetre)
+    }
+
     /// Le sélecteur de zone plein écran (fenêtre séparée).
     fn afficher_selection(&mut self, ctx: &egui::Context) {
         let Etape::Selection { selecteurs, issue, pour_video } = &self.etape else {
@@ -631,37 +727,11 @@ impl App {
         };
         let pour_video = *pour_video;
         for (i, (ecran, selecteur)) in selecteurs.iter().enumerate() {
-            // Windows : un titre par écran, pour retrouver chaque fenêtre et la
-            // caler au pixel près (capture::caler_fenetre), sans « plein écran »
-            // (winit la laissait décalée sur un écran à 125 %).
-            let titre = match ecran {
-                Some(_) if cfg!(windows) => tf!("{NOM} – sélection {}", "{NOM} – selection {}", i + 1),
-                _ => tf!("{NOM} – sélection", "{NOM} – selection"),
-            };
-            let mut fenetre = egui::ViewportBuilder::default()
-                .with_title(titre.clone())
-                .with_decorations(false)
-                .with_window_level(egui::WindowLevel::AlwaysOnTop);
-            match ecran {
-                // S'ouvrir d'emblée à peu près sur son écran (puis calée exactement).
-                // Cachée à sa création : Windows l'affichait d'abord vide (blanche)
-                // à une taille par défaut, en haut à gauche, avant de la placer.
-                // Elle n'apparaît qu'une fois calée et dessinée.
-                // (`active` doit suivre `visible` : egui 0.29 compare les deux.)
-                Some(e) if cfg!(windows) => {
-                    let (position, taille) = capture::fenetre_sur(e, ctx.zoom_factor());
-                    fenetre = fenetre
-                        .with_position(position)
-                        .with_inner_size(taille)
-                        .with_visible(false)
-                        .with_active(false);
-                }
-                _ => fenetre = fenetre.with_fullscreen(true),
-            }
+            let (id, titre, fenetre) = Self::fenetre_selection(ctx, ecran, i);
             let ecran = *ecran;
             let (selecteur, issue) = (selecteur.clone(), issue.clone());
             ctx.show_viewport_deferred(
-                egui::ViewportId::from_hash_of(("selection-zone", i)),
+                id,
                 fenetre,
                 move |ctx, _classe| {
                     let mut selecteur = selecteur.lock().unwrap_or_else(|e| e.into_inner());
@@ -709,6 +779,27 @@ impl App {
         let Some((ecran, issue)) = conclusion else {
             return;
         };
+        self.conclure_selection(ctx, ecran, issue, pour_video);
+    }
+
+    /// Windows : le sélecteur natif a-t-il conclu ?
+    #[cfg(windows)]
+    fn verifier_selection_native(&mut self, ctx: &egui::Context) {
+        let Etape::SelectionNative { pour_video } = self.etape else {
+            return;
+        };
+        if let Some((ecran, issue)) = crate::selecteur::prendre() {
+            self.conclure_selection(ctx, ecran, issue, pour_video);
+        }
+    }
+
+    fn conclure_selection(
+        &mut self,
+        ctx: &egui::Context,
+        ecran: Option<capture::Ecran>,
+        issue: selection::Issue,
+        pour_video: bool,
+    ) {
         // L'écran choisi : la vidéo et la bulle webcam s'y placent.
         if ecran.is_some() {
             *capture::ECRAN.lock().unwrap_or_else(|e| e.into_inner()) = ecran;
@@ -768,6 +859,12 @@ impl App {
                 self.ouvrir_bulle(ctx);
             }
             if let (Some(b), Some([x, y, _, h])) = (self.bulle.as_mut(), zone) {
+                // Windows : fenêtre native, placée en pixels réels.
+                #[cfg(windows)]
+                if let Some(e) = capture::ecran() {
+                    let cote = b.taille() as i32;
+                    b.placer_px(e.x + x as i32 + 24, e.y + (y + h) as i32 - cote - 24);
+                }
                 let cote = b.taille() as f32;
                 // Windows : la zone part du coin de l'écran filmé.
                 let (ox, oy) = capture::ecran()
@@ -1813,6 +1910,30 @@ impl App {
             self.preparer_apercu(ctx, i);
         }
 
+        // Lecteur vidéo : seulement sur la vidéo choisie, dans l'onglet Vidéos.
+        let video = self.video_courante.and_then(|i| self.videos.get(i)).map(|v| v.chemin.clone());
+        if self.onglet != Onglet::Videos || self.lecteur.as_ref().is_some_and(|l| Some(&l.chemin) != video.as_ref()) {
+            self.lecteur = None;
+        }
+        // Vidéo illisible par ffmpeg : le lecteur du système, comme avant.
+        if let Some(l) = self.lecteur.take_if(|l| l.illisible()) {
+            sortie::lire_video(&l.chemin);
+        }
+        // Plein écran : la fenêtre suit le lecteur (et en sort s'il se ferme).
+        let plein = self.lecteur.as_ref().is_some_and(|l| l.plein_ecran);
+        if ctx.input(|i| i.viewport().fullscreen.unwrap_or(false)) != plein {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(plein));
+        }
+        if let Some(l) = self.lecteur.as_mut().filter(|l| l.plein_ecran) {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::none().fill(Color32::BLACK).inner_margin(egui::Margin::same(12.0)))
+                .show(ctx, |ui| {
+                    let zone = ui.available_rect_before_wrap();
+                    l.ui(ui, zone);
+                });
+            return;
+        }
+
         // Les boutons notent l'action ; on l'exécute après avoir dessiné.
         let mut mode: Option<ModeCapture> = None;
         let mut copier = false;
@@ -2091,6 +2212,11 @@ impl App {
                     });
                     ui.add_space(10.0);
                     let zone = ui.available_rect_before_wrap();
+                    // (Le lecteur n'existe que pour la vidéo choisie, voir plus haut.)
+                    if let Some(l) = self.lecteur.as_mut() {
+                        l.ui(ui, zone);
+                        return;
+                    }
                     match &v.vignette {
                         Some(t) => {
                             let taille = t.size_vec2();
@@ -2271,7 +2397,7 @@ impl App {
         if let Some(i) = self.video_courante {
             if let Some(v) = self.videos.get(i) {
                 if lire_video {
-                    sortie::lire_video(&v.chemin);
+                    self.lecteur = Some(lecteur::Lecteur::ouvrir(&v.chemin));
                 }
                 if ouvrir_gif {
                     sortie::ouvrir(&video::chemin_gif(&v.chemin));
@@ -2369,6 +2495,8 @@ impl eframe::App for App {
         self.importer_deposes(ctx);
         self.verifier_capture(ctx);
         self.afficher_selection(ctx);
+        #[cfg(windows)]
+        self.verifier_selection_native(ctx);
         self.afficher_editeur(ctx);
         self.afficher_fenetre(ctx);
         self.afficher_flash(ctx);

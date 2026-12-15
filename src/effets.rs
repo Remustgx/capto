@@ -767,7 +767,7 @@ mod imp {
 #[cfg(target_os = "windows")]
 mod imp {
     use super::*;
-    use eframe::egui::{self, pos2, vec2, Color32, Stroke};
+    use eframe::egui::{self, Color32};
     use std::collections::{HashSet, VecDeque};
     use std::sync::Mutex;
 
@@ -1036,19 +1036,15 @@ mod imp {
         }
     }
 
-    /// Dessine les effets en cours (à appeler à chaque image).
-    /// Désactivée : pour laisser passer les clics, winit rend la fenêtre
-    /// « layered » (WS_EX_LAYERED) ; dessinée en OpenGL, elle devient alors
-    /// opaque et couvre l'écran de noir pendant tout l'enregistrement.
-    /// À réactiver une fois la transparence vérifiée.
-    const SUPERPOSITION_ACTIVE: bool = false;
-
+    /// Dessine les effets en cours (à appeler à chaque image), dans une
+    /// fenêtre Win32 à part (voir `crate::calque`).
     pub fn superposition(ctx: &egui::Context) {
-        if !SUPERPOSITION_ACTIVE {
-            return;
-        }
         let mut garde = VUE.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(v) = garde.as_mut() else { return };
+        let Some(v) = garde.as_mut() else {
+            drop(garde);
+            crate::calque::fermer("effets");
+            return;
+        };
         if v.ctx.is_none() {
             v.ctx = Some(ctx.clone());
         }
@@ -1084,94 +1080,63 @@ mod imp {
         };
         drop(garde);
 
-        let ecran = crate::capture::ecran();
-        let (ox, oy, f) = ecran.map_or((0, 0, ctx.pixels_per_point()), |e| (e.x, e.y, e.f));
-        let mut fenetre = egui::ViewportBuilder::default()
-            .with_title("Capto – effets")
-            .with_active(false) // ne pas voler le clavier à l'appli filmée
-            .with_fullscreen(true)
-            .with_decorations(false)
-            .with_transparent(true)
-            .with_mouse_passthrough(true)
-            .with_taskbar(false)
-            .with_window_level(egui::WindowLevel::AlwaysOnTop);
-        if let Some(e) = ecran {
-            let (position, taille) = crate::capture::fenetre_sur(&e, ctx.zoom_factor());
-            fenetre = fenetre.with_position(position).with_inner_size(taille);
-        }
-        let point = |(x, y): (i32, i32)| pos2((x - ox) as f32 / f, (y - oy) as f32 / f);
-        let e: f32 = v.o.taille.echelle() as f32;
+        // Tout en pixels réels de l'écran filmé.
+        let (ox, oy, lw, lh, f) = crate::calque::zone(ctx.pixels_per_point());
+        let point = |(x, y): (i32, i32)| ((x - ox) as f32, (y - oy) as f32);
+        let e: f32 = v.o.taille.echelle() as f32 * f;
         let couleur = v.o.couleur.couleur();
         let alpha = |c: Color32, a: f32| {
-            Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (a.clamp(0.0, 1.0) * 255.0) as u8)
+            Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (a.clamp(0.0, 1.0) * 255.0) as u8).to_array()
         };
 
-        ctx.show_viewport_immediate(
-            egui::ViewportId::from_hash_of("capto-effets"),
-            fenetre,
-            |ctx, _| {
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::none())
-                    .show(ctx, |ui| {
-                        let p = ui.painter();
-                        let tout = ctx.screen_rect();
-                        let curseur = point(v.souris);
-                        if v.o.projecteur {
-                            // Un anneau immense : tout s'assombrit sauf autour du curseur.
-                            let large = 6000.0;
-                            p.circle_stroke(
-                                curseur,
-                                110.0 * e + large / 2.0,
-                                Stroke::new(large, Color32::from_black_alpha(140)),
-                            );
-                        }
-                        let n = v.traine.len().max(1) as f32;
-                        for (i, (q, t)) in v.traine.iter().enumerate() {
-                            let force = (1.0 - age(*t) / 0.35) * (i as f32 + 1.0) / n;
-                            p.circle_filled(point(*q), (3.0 + 6.0 * force) * e, alpha(couleur, force * 0.8));
-                        }
-                        if v.o.halo {
-                            p.circle_filled(curseur, 26.0 * e, alpha(couleur, 0.25));
-                            p.circle_stroke(curseur, 26.0 * e, Stroke::new(2.0 * e, alpha(couleur, 0.7)));
-                        }
-                        for (q, bouton, t) in &v.clics {
-                            let x = age(*t) / 0.45;
-                            let c = match bouton {
-                                2 => Color32::WHITE,
-                                _ => couleur,
-                            };
-                            let r = (10.0 + 28.0 * x) * e;
-                            p.circle_stroke(point(*q), r, Stroke::new(3.0 * e, alpha(c, 1.0 - x)));
-                            if *bouton == 1 {
-                                // Clic droit : deux anneaux.
-                                p.circle_stroke(point(*q), r * 0.6, Stroke::new(2.0 * e, alpha(c, 1.0 - x)));
-                            }
-                        }
-                        if let Some((sens, t)) = v.roulette {
-                            let force = 1.0 - age(t) / 0.5;
-                            let c = curseur + vec2(28.0, -28.0) * e;
-                            let s = -(sens as f32) * 9.0 * e; // molette vers le haut = flèche vers le haut
-                            p.add(egui::Shape::convex_polygon(
-                                vec![c + vec2(0.0, s), c + vec2(-8.0 * e, -s * 0.2), c + vec2(8.0 * e, -s * 0.2)],
-                                alpha(couleur, force),
-                                Stroke::NONE,
-                            ));
-                        }
-                        if let Some((texte, t)) = &v.texte {
-                            let force = ((1.6 - age(*t)) / 0.3).min(1.0);
-                            let galet = p.layout_no_wrap(
-                                texte.clone(),
-                                egui::FontId::proportional(26.0 * e),
-                                alpha(Color32::WHITE, force),
-                            );
-                            let centre = tout.center_bottom() - vec2(0.0, 90.0 * e);
-                            let cadre = egui::Rect::from_center_size(centre, galet.size() + vec2(36.0, 20.0) * e);
-                            p.rect_filled(cadre, 12.0 * e, Color32::from_black_alpha((190.0 * force) as u8));
-                            p.galley(cadre.center() - galet.size() / 2.0, galet, Color32::WHITE);
-                        }
-                    });
-            },
-        );
+        crate::calque::dessiner("effets", (ox, oy, lw, lh), |p| {
+            let (cx, cy) = point(v.souris);
+            if v.o.projecteur {
+                p.projecteur(cx, cy, 110.0 * e, Color32::from_black_alpha(140).to_array());
+            }
+            let n = v.traine.len().max(1) as f32;
+            for (i, (q, t)) in v.traine.iter().enumerate() {
+                let force = (1.0 - age(*t) / 0.35) * (i as f32 + 1.0) / n;
+                let (x, y) = point(*q);
+                p.disque(x, y, (3.0 + 6.0 * force) * e, alpha(couleur, force * 0.8));
+            }
+            if v.o.halo {
+                p.disque(cx, cy, 26.0 * e, alpha(couleur, 0.25));
+                p.anneau(cx, cy, 26.0 * e, 2.0 * e, alpha(couleur, 0.7));
+            }
+            for (q, bouton, t) in &v.clics {
+                let x = age(*t) / 0.45;
+                // Gauche : la couleur des effets ; droit : sa complémentaire
+                // (toujours bien distincte, quelle que soit la couleur choisie) ; milieu : blanc.
+                let c = match bouton {
+                    1 => Color32::from_rgb(255 - couleur.r(), 255 - couleur.g(), 255 - couleur.b()),
+                    2 => Color32::WHITE,
+                    _ => couleur,
+                };
+                let r = (10.0 + 28.0 * x) * e;
+                let (qx, qy) = point(*q);
+                p.anneau(qx, qy, r, 3.0 * e, alpha(c, 1.0 - x));
+                if *bouton == 1 {
+                    // Clic droit : deux anneaux, le second bien visible sous le halo.
+                    p.anneau(qx, qy, r * 0.55, 3.0 * e, alpha(c, 1.0 - x));
+                }
+            }
+            if let Some((sens, t)) = v.roulette {
+                let force = 1.0 - age(t) / 0.5;
+                let (x, y) = (cx + 28.0 * e, cy - 28.0 * e);
+                let s = -(sens as f32) * 9.0 * e; // molette vers le haut = flèche vers le haut
+                p.triangle([(x, y + s), (x - 8.0 * e, y - s * 0.2), (x + 8.0 * e, y - s * 0.2)], alpha(couleur, force));
+            }
+            if let Some((texte, t)) = &v.texte {
+                let force = ((1.6 - age(*t)) / 0.3).min(1.0);
+                let taille = 26.0 * e;
+                let (tw, th) = crate::calque::Toile::mesurer(texte, taille);
+                let (mx, my) = (p.w as f32 / 2.0, p.h as f32 - 90.0 * e);
+                let (dx, dy) = (tw / 2.0 + 18.0 * e, th / 2.0 + 10.0 * e);
+                p.rectangle((mx - dx, my - dy, mx + dx, my + dy), 12.0 * e, Color32::from_black_alpha((190.0 * force) as u8).to_array());
+                p.texte(mx - tw / 2.0, my - th / 2.0, texte, taille, alpha(Color32::WHITE, force));
+            }
+        });
         let anime = !v.traine.is_empty() || !v.clics.is_empty() || v.texte.is_some() || v.roulette.is_some();
         if anime {
             ctx.request_repaint_after(std::time::Duration::from_millis(16));

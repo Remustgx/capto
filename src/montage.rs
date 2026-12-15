@@ -19,21 +19,45 @@ const VIGNETTES: usize = 10;
 /// Durée minimale gardée, en secondes.
 const DUREE_MIN: f64 = 0.3;
 
-/// Durée d'une vidéo, en secondes (ffprobe).
+/// Durée d'une vidéo, en secondes.
 pub fn duree(mp4: &Path) -> Option<f64> {
-    let sortie = crate::sortie::commande("ffprobe")
-        .args([
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration",
-            "-of",
-            "default=noprint_wrappers=1:nokey=1",
-        ])
-        .arg(mp4)
-        .output()
-        .ok()?;
-    String::from_utf8_lossy(&sortie.stdout).trim().parse().ok()
+    infos(mp4).0
+}
+
+/// Durée (secondes) et taille de l'image d'une vidéo, lues dans ce
+/// qu'affiche `ffmpeg -i` : pas besoin de ffprobe (absent de certaines
+/// installations ; le lecteur et le montage ne marchaient plus).
+pub fn infos(mp4: &Path) -> (Option<f64>, Option<(u32, u32)>) {
+    let Ok(sortie) = crate::sortie::commande("ffmpeg").args(["-hide_banner", "-i"]).arg(mp4).output() else {
+        return (None, None);
+    };
+    lire_infos(&String::from_utf8_lossy(&sortie.stderr))
+}
+
+fn lire_infos(texte: &str) -> (Option<f64>, Option<(u32, u32)>) {
+    let duree = texte.lines().find_map(|l| {
+        let hms = l.trim().strip_prefix("Duration: ")?.split(',').next()?;
+        let mut p = hms.split(':').map(|x| x.parse::<f64>().ok());
+        Some(p.next()?? * 3600.0 + p.next()?? * 60.0 + p.next()??)
+    });
+    let taille = texte.lines().filter(|l| l.contains("Video:")).find_map(|l| {
+        l.split([' ', ',']).find_map(|mot| {
+            let (w, h) = mot.split_once('x')?;
+            let (w, h) = (w.parse::<u32>().ok()?, h.parse::<u32>().ok()?);
+            (w > 0 && h > 0).then_some((w, h))
+        })
+    });
+    (duree, taille)
+}
+
+#[cfg(test)]
+mod tests_infos {
+    #[test]
+    fn lit_duree_et_taille_de_ffmpeg() {
+        let texte = "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'v.mp4':\n  Duration: 00:01:08.60, start: 0.000000, bitrate: 512 kb/s\n  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(progressive), 996x666 [SAR 1:1 DAR 166:111], 30 fps\n";
+        assert_eq!(super::lire_infos(texte), (Some(68.6), Some((996, 666))));
+        assert_eq!(super::lire_infos("rien"), (None, None));
+    }
 }
 
 /// L'image de la vidéo à l'instant `t` (secondes).
@@ -360,8 +384,8 @@ impl Montage {
     ) -> Result<Self, String> {
         let duree = duree(chemin).filter(|d| *d > 0.0).ok_or_else(|| {
             t!(
-                "Durée de la vidéo illisible (ffprobe est fourni avec ffmpeg : sudo apt install ffmpeg)",
-                "Can't read the video length (ffprobe comes with ffmpeg: sudo apt install ffmpeg)"
+                "Durée de la vidéo illisible (ffmpeg est-il installé ? sudo apt install ffmpeg)",
+                "Can't read the video length (is ffmpeg installed? sudo apt install ffmpeg)"
             )
             .to_string()
         })?;
