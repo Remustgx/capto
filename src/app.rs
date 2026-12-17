@@ -30,6 +30,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+mod ui_accueil;
 mod ui_maj;
 mod ui_panneau;
 mod ui_reglages;
@@ -190,6 +191,9 @@ pub struct App {
     test_son: Option<Receiver<Result<String, String>>>,
     message_son: Option<String>,
     raccourcis: reglages::Raccourcis,
+    accueil_vu: bool,
+    /// Page de l'accueil affichée (None : fermé).
+    accueil: Option<usize>,
     /// Derniers réglages écrits sur le disque (pour n'écrire qu'aux changements).
     reglages_enregistres: Reglages,
 
@@ -347,6 +351,8 @@ impl App {
             test_son: None,
             message_son: None,
             raccourcis: r.raccourcis.clone(),
+            accueil_vu: r.accueil_vu,
+            accueil: (!r.accueil_vu).then_some(0),
 
             fenetre_ouverte,
             fantome_applique: false,
@@ -549,6 +555,7 @@ impl App {
             widget: self.widget_visible,
             webcam: self.webcam.clone(),
             raccourcis: self.raccourcis.clone(),
+            accueil_vu: self.accueil_vu,
         }
     }
 
@@ -2444,6 +2451,7 @@ impl App {
         }
         // Réglages en dernier : leurs actions passaient déjà après les autres.
         self.dessiner_reglages(ctx);
+        self.dessiner_accueil(ctx);
     }
 }
 

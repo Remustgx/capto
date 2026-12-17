@@ -3,6 +3,27 @@
 use super::*;
 
 impl App {
+    /// Active ou coupe le lancement au démarrage (Réglages et accueil).
+    pub(super) fn changer_demarrage(&mut self, actif: bool) {
+        match bureau::definir_demarrage(actif) {
+            Ok(()) => {
+                self.demarrage = actif;
+                self.message_systeme = Some(if actif {
+                    tf!(
+                        "{NOM} se lancera à la prochaine ouverture de session.",
+                        "{NOM} will start at your next login.",
+                    )
+                } else {
+                    tf!(
+                        "{NOM} ne se lancera plus tout seul.",
+                        "{NOM} will no longer start automatically.",
+                    )
+                });
+            }
+            Err(e) => self.message_systeme = Some(e),
+        }
+    }
+
     /// Dessine la fenêtre Réglages si elle est ouverte, puis exécute ce qu'on y a cliqué.
     pub(super) fn dessiner_reglages(&mut self, ctx: &egui::Context) {
         // Les boutons notent l'action ; on l'exécute après avoir dessiné.
@@ -593,6 +614,10 @@ impl App {
                             }
                             ui.add_space(6.0);
                             ui.separator();
+                            if ui.button(t!("Revoir l'accueil", "Show the welcome tour again")).clicked() {
+                                self.accueil = Some(0);
+                            }
+                            ui.add_space(6.0);
                             ui.label(theme::discret(
                                 t!(
                                     "Fermer cette fenêtre garde Capto dans la barre du système.",
@@ -677,23 +702,7 @@ impl App {
             }
         }
         if let Some(actif) = changer_demarrage {
-            match bureau::definir_demarrage(actif) {
-                Ok(()) => {
-                    self.demarrage = actif;
-                    self.message_systeme = Some(if actif {
-                        tf!(
-                            "{NOM} se lancera à la prochaine ouverture de session.",
-                            "{NOM} will start at your next login.",
-                        )
-                    } else {
-                        tf!(
-                            "{NOM} ne se lancera plus tout seul.",
-                            "{NOM} will no longer start automatically.",
-                        )
-                    });
-                }
-                Err(e) => self.message_systeme = Some(e),
-            }
+            self.changer_demarrage(actif);
         }
         if installer_raccourci {
             let m = match raccourci::installer(&self.raccourcis) {

@@ -220,6 +220,14 @@ pub struct Reglages {
     pub widget: bool,
     pub webcam: Webcam,
     pub raccourcis: Raccourcis,
+    /// Accueil de la première ouverture déjà vu. Absent d'un fichier existant :
+    /// vrai, pour ne pas le montrer à qui utilise déjà Capto.
+    #[serde(default = "vrai")]
+    pub accueil_vu: bool,
+}
+
+fn vrai() -> bool {
+    true
 }
 
 impl Default for Reglages {
@@ -246,6 +254,7 @@ impl Default for Reglages {
             widget: false,
             webcam: Webcam::default(),
             raccourcis: Raccourcis::default(),
+            accueil_vu: false,
         }
     }
 }
@@ -393,5 +402,12 @@ mod tests {
         let lu = std::fs::read_to_string(&f).unwrap();
         let _ = std::fs::remove_dir_all(&dossier);
         assert_eq!(lu, "{\"n\":49}");
+    }
+
+    #[test]
+    fn accueil_seulement_pour_une_nouvelle_installation() {
+        assert!(!Reglages::default().accueil_vu);
+        let ancien: Reglages = serde_json::from_str("{\"son\":false}").unwrap();
+        assert!(ancien.accueil_vu);
     }
 }
