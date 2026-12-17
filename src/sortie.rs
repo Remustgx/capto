@@ -111,11 +111,15 @@ pub fn sauvegarder(image: &RgbaImage) -> Result<PathBuf, String> {
 
 /// Écrit l'image ; le format suit l'extension du fichier. Le JPG n'ayant pas
 /// de transparence, on l'aplatit sur du blanc.
+/// Passe par un fichier temporaire puis le renomme : si l'écriture échoue
+/// (disque plein, plantage), l'ancienne image reste intacte.
 pub fn sauvegarder_sur(image: &RgbaImage, chemin: &Path) -> Result<(), String> {
-    let est_jpg = chemin
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg"));
+    let erreur = |e: String| tf!("Échec de l'enregistrement : {e}", "Save failed: {e}");
+    let format = image::ImageFormat::from_path(chemin).map_err(|e| erreur(e.to_string()))?;
+    // Caché et sans extension d'image : jamais pris pour une capture par la galerie.
+    let nom = chemin.file_name().unwrap_or_default().to_string_lossy();
+    let tmp = chemin.with_file_name(format!(".{nom}.tmp"));
+    let est_jpg = format == image::ImageFormat::Jpeg;
     let resultat = if est_jpg {
         let mut fond =
             image::RgbImage::from_pixel(image.width(), image.height(), image::Rgb([255, 255, 255]));
@@ -126,11 +130,18 @@ pub fn sauvegarder_sur(image: &RgbaImage, chemin: &Path) -> Result<(), String> {
                 q.0[k] = ((p.0[k] as u32 * a + 255 * (255 - a)) / 255) as u8;
             }
         }
-        fond.save(chemin)
+        fond.save_with_format(&tmp, format)
     } else {
-        image.save(chemin)
+        image.save_with_format(&tmp, format)
     };
-    resultat.map_err(|e| tf!("Échec de l'enregistrement : {e}", "Save failed: {e}"))
+    if let Err(e) = resultat {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(erreur(e.to_string()));
+    }
+    std::fs::rename(&tmp, chemin).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        erreur(e.to_string())
+    })
 }
 
 pub fn ouvrir_dossier(chemin: &Path) {
@@ -217,7 +228,24 @@ fn lire_dshow(texte: &str) -> (Vec<String>, Vec<String>) {
 
 #[cfg(test)]
 mod tests {
-    use super::lire_dshow;
+    use super::{lire_dshow, sauvegarder_sur};
+
+    #[test]
+    fn reecrire_une_capture_ne_laisse_ni_trou_ni_temporaire() {
+        let d = std::env::temp_dir().join(format!("capto_sortie_{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let png = d.join("capture.png");
+        let rouge = image::RgbaImage::from_pixel(4, 4, image::Rgba([255, 0, 0, 255]));
+        let bleu = image::RgbaImage::from_pixel(4, 4, image::Rgba([0, 0, 255, 255]));
+        sauvegarder_sur(&rouge, &png).unwrap();
+        sauvegarder_sur(&bleu, &png).unwrap();
+        assert_eq!(image::open(&png).unwrap().to_rgba8(), bleu);
+        // Format inconnu : erreur, et l'image existante n'est pas touchée.
+        assert!(sauvegarder_sur(&rouge, &d.join("capture.xyz")).is_err());
+        let restants: Vec<_> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name()).collect();
+        let _ = std::fs::remove_dir_all(&d);
+        assert_eq!(restants, vec![std::ffi::OsString::from("capture.png")]);
+    }
 
     #[test]
     fn liste_dshow_deux_formats() {

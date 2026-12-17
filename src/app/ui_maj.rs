@@ -3,6 +3,9 @@
 use super::*;
 use crate::maj::{self, Derniere, Progres};
 
+/// Délai entre deux vérifications de mise à jour quand Capto reste ouvert.
+const INTERVALLE_MAJ: Duration = Duration::from_secs(6 * 3600);
+
 pub(super) enum EtatMaj {
     Rien,
     /// Vérification en cours ; `true` si demandée depuis les réglages
@@ -43,6 +46,17 @@ impl EtatMaj {
 impl App {
     /// Reçoit le résultat de la vérification et la progression de l'installation.
     pub(super) fn suivre_maj(&mut self, ctx: &egui::Context) {
+        // Capto reste ouvert des jours dans la barre : on revérifie de temps en temps.
+        if matches!(self.maj, EtatMaj::Rien) {
+            let ecoule = self.derniere_verif_maj.elapsed();
+            if ecoule >= INTERVALLE_MAJ {
+                self.derniere_verif_maj = Instant::now();
+                self.maj = EtatMaj::verifier(ctx, false);
+            } else {
+                // Réveille l'interface à l'heure, même si rien d'autre ne bouge.
+                ctx.request_repaint_after(INTERVALLE_MAJ - ecoule);
+            }
+        }
         match &mut self.maj {
             EtatMaj::Verification(rx, demandee) => match rx.try_recv() {
                 Ok(Ok(d)) if maj::plus_recente(maj::VERSION, &d.version) => {

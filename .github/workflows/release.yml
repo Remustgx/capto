@@ -38,13 +38,15 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - name: Créer la Release si elle n'existe pas
+      # En brouillon : invisible pour « latest » (donc pour la mise à jour et les
+      # liens du README) tant que les paquets Linux ET Windows ne sont pas joints.
+      - name: Créer la Release (brouillon) si elle n'existe pas
         if: env.DRY != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Capto ${TAG#v}" --generate-notes
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Capto ${TAG#v}" --generate-notes --draft
 
   build:
     needs: release
@@ -151,3 +153,14 @@ jobs:
             [ "$l" != "$f" ] && cp "$f" "$l"
           done
           gh release upload "$TAG" * --clobber --repo "$GITHUB_REPOSITORY"
+
+  # Seulement si tous les systèmes ont réussi : sinon la Release reste en brouillon.
+  publier:
+    needs: build
+    if: github.event.inputs.dry != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publier la Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

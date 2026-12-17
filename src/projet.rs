@@ -57,6 +57,11 @@ pub fn enregistrer(png: &Path, base: &RgbaImage, calques: &Calques) -> Result<()
     std::fs::write(&json, texte).map_err(|e| e.to_string())
 }
 
+/// Le projet de cette capture est-il écrit sur le disque ?
+pub fn existe(png: &Path) -> bool {
+    chemins(png).is_some_and(|(orig, json)| orig.is_file() && json.is_file())
+}
+
 /// Le projet d'une capture, s'il existe : (image sans annotations, calques).
 pub fn charger(png: &Path) -> Option<(RgbaImage, Calques)> {
     charger_depuis(chemins(png)?).or_else(|| charger_depuis(anciens_chemins(png)?))

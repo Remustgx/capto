@@ -192,6 +192,8 @@ pub struct App {
     message_son: Option<String>,
     raccourcis: reglages::Raccourcis,
     accueil_vu: bool,
+    /// Dernière recherche de mise à jour (une au lancement, puis régulièrement).
+    derniere_verif_maj: Instant,
     /// Page de l'accueil affichée (None : fermé).
     accueil: Option<usize>,
     /// Derniers réglages écrits sur le disque (pour n'écrire qu'aux changements).
@@ -352,6 +354,7 @@ impl App {
             message_son: None,
             raccourcis: r.raccourcis.clone(),
             accueil_vu: r.accueil_vu,
+            derniere_verif_maj: Instant::now(),
             accueil: (!r.accueil_vu).then_some(0),
 
             fenetre_ouverte,
@@ -1216,6 +1219,11 @@ impl App {
             if c.chemin.is_some() && !c.modifiee && !garder.contains(&Some(i)) {
                 c.image = None;
                 c.apercu = None;
+                // L'image d'origine (pleine taille) : relue de .capto/ au besoin,
+                // seulement si elle y est bien (l'écriture a pu échouer).
+                if c.chemin.as_deref().is_some_and(projet::existe) {
+                    c.projet = None;
+                }
             }
         }
     }
