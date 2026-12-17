@@ -58,7 +58,7 @@ jobs:
           - os: windows-latest
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ env.TAG }}
 
@@ -135,7 +135,7 @@ jobs:
 
       - name: Garder comme artefacts (dry)
         if: env.DRY == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: capto-${{ runner.os }}
           path: out/
