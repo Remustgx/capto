@@ -108,14 +108,18 @@ jobs:
       - name: Paquets Windows
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
           $p = "packaging/windows/paquet"
           New-Item -ItemType Directory $p, out | Out-Null
           Copy-Item target/release/capto.exe $p
-          # ffmpeg pour Windows (build « essentials » de gyan.dev)
-          # (--retry : gyan.dev répond parfois 503 ; la 0.11.2 est sortie sans paquets Windows)
-          curl.exe -fsSL --retry 6 --retry-all-errors --retry-delay 20 -o ffmpeg.zip https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip
+          # ffmpeg pour Windows : build « essentials » de gyan, pris sur son miroir
+          # GitHub (GyanD/codexffmpeg). gyan.dev répondait souvent 503 et bloquait
+          # les versions (0.11.2, 0.12.0) même avec 6 essais.
+          gh release download --repo GyanD/codexffmpeg --pattern "*-essentials_build.zip" --output ffmpeg.zip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Expand-Archive ffmpeg.zip -DestinationPath ffmpeg
           foreach ($o in "ffmpeg", "ffprobe", "ffplay") {
             Get-ChildItem ffmpeg -Recurse -Filter "$o.exe" | Select-Object -First 1 | Copy-Item -Destination $p
