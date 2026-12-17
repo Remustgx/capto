@@ -163,4 +163,8 @@ jobs:
       - name: Publier la Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+        # make_latest=legacy : « latest » reste la plus haute version, même si
+        # une version plus ancienne finit de compiler après une plus récente.
+        run: |
+          id=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json databaseId -q .databaseId)
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=false -f make_latest=legacy
