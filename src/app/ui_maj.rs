@@ -102,8 +102,43 @@ impl App {
         }
     }
 
+    /// Après un plantage : proposer d'envoyer le rapport par courriel.
+    fn dessiner_plantage(&mut self, ctx: &egui::Context) {
+        let Some(rapport) = &self.plantage else { return };
+        let mut fini = false;
+        egui::TopBottomPanel::top("plantage")
+            .frame(egui::Frame::none().fill(theme::PANNEAU).inner_margin(egui::Margin::symmetric(16.0, 8.0)))
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(t!(
+                            "Capto a planté la dernière fois. Envoyer le rapport aide à corriger le problème.",
+                            "Capto crashed last time. Sending the report helps fix the problem.",
+                        ))
+                        .color(theme::TEXTE),
+                    )
+                    .on_hover_text(rapport.as_str());
+                    if theme::bouton(ui, Icone::Valider, Some(t!("Envoyer", "Send")), Genre::Principal)
+                        .on_hover_text(tf!("Ouvre un courriel déjà rempli vers {}", "Opens a ready-made email to {}", crate::plantage::ADRESSE))
+                        .clicked()
+                    {
+                        sortie::ouvrir_lien(&crate::plantage::lien_courriel(rapport));
+                        fini = true;
+                    }
+                    if theme::bouton(ui, Icone::Fermer, Some(t!("Ignorer", "Dismiss")), Genre::Normal).clicked() {
+                        fini = true;
+                    }
+                });
+            });
+        if fini {
+            crate::plantage::effacer();
+            self.plantage = None;
+        }
+    }
+
     /// La bannière (à appeler avant les autres panneaux du haut).
     pub(super) fn dessiner_maj(&mut self, ctx: &egui::Context) {
+        self.dessiner_plantage(ctx);
         if matches!(self.maj, EtatMaj::Rien | EtatMaj::Verification(..)) {
             return;
         }

@@ -194,6 +194,8 @@ pub struct App {
     accueil_vu: bool,
     /// Dernière recherche de mise à jour (une au lancement, puis régulièrement).
     derniere_verif_maj: Instant,
+    /// Rapport du dernier plantage, proposé à l'envoi (None : rien à signaler).
+    plantage: Option<String>,
     /// Page de l'accueil affichée (None : fermé).
     accueil: Option<usize>,
     /// Derniers réglages écrits sur le disque (pour n'écrire qu'aux changements).
@@ -355,6 +357,7 @@ impl App {
             raccourcis: r.raccourcis.clone(),
             accueil_vu: r.accueil_vu,
             derniere_verif_maj: Instant::now(),
+            plantage: crate::plantage::lire(),
             accueil: (!r.accueil_vu).then_some(0),
 
             fenetre_ouverte,

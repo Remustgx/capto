@@ -22,6 +22,7 @@ mod icones;
 mod ipc;
 mod maj;
 mod montage;
+mod plantage;
 mod polices;
 mod projet;
 mod raccourci;
@@ -42,6 +43,7 @@ fn main() -> eframe::Result {
     // Options :
     //   --zone / --fenetre / --video lance une capture (touche Impr. écran)
     //   --principale                   démarre sur la grande fenêtre
+    plantage::installer();
     let args: Vec<String> = std::env::args().skip(1).collect();
 
     // Pour le paquet .deb : écrit le logo en PNG et s'arrête.

@@ -78,6 +78,7 @@ and back in once.
 ## Privacy
 
 Everything stays on your machine. The only network call is the update check.
+After a crash, Capto offers to email the error report; nothing is sent unless you click Send.
 
 To show the keys you press during a recording, Capto has to be allowed to read
 input devices, and on Linux that permission covers every program running as
