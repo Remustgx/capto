@@ -25,6 +25,14 @@ fn lire_commande(flux: impl Read) -> Option<String> {
     COMMANDES.contains(&ligne).then(|| ligne.to_string())
 }
 
+/// Windows : « jeton commande ». Sans le jeton exact suivi d'une espace, ou
+/// pour une commande inconnue : rien.
+#[cfg_attr(unix, allow(dead_code))]
+fn commande_si_jeton(ligne: &str, jeton: &str) -> Option<String> {
+    let reste = ligne.trim().strip_prefix(jeton)?.strip_prefix(' ')?;
+    lire_commande(format!("{reste}\n").as_bytes())
+}
+
 /// Entrée directe dans la file des commandes (raccourcis Windows, icône de
 /// barre), sans port. Accepte aussi « pause » et « quitter ».
 static LOCAL: OnceLock<(Sender<String>, egui::Context)> = OnceLock::new();
@@ -192,12 +200,7 @@ mod imp {
             let _ = flux.set_read_timeout(Some(Duration::from_millis(500)));
             let mut ligne = String::new();
             let _ = BufReader::new((&flux).take(128)).read_line(&mut ligne);
-            // « jeton commande » : sans le bon jeton, on ignore.
-            let commande = ligne
-                .trim()
-                .strip_prefix(jeton.as_str())
-                .map(|c| c.trim().to_string());
-            Some(commande.and_then(|c| lire_commande(format!("{c}\n").as_bytes())))
+            Some(commande_si_jeton(&ligne, &jeton))
         });
         transmettre(commandes, ctx)
     }
@@ -233,5 +236,21 @@ pub fn verrouiller() -> Instance {
         Ok(()) => Instance::Premiere(f),
         Err(std::fs::TryLockError::WouldBlock) => Instance::DejaLancee,
         Err(_) => Instance::Inconnue,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seul_le_bon_jeton_donne_des_ordres() {
+        let jeton = "a1b2c3";
+        assert_eq!(commande_si_jeton("a1b2c3 video\n", jeton).as_deref(), Some("video"));
+        assert_eq!(commande_si_jeton("a1b2c4 video", jeton), None); // mauvais jeton
+        assert_eq!(commande_si_jeton("video", jeton), None); // pas de jeton
+        assert_eq!(commande_si_jeton("a1b2c3video", jeton), None); // collé
+        assert_eq!(commande_si_jeton("a1b2c3 rm -rf", jeton), None); // commande inconnue
+        assert_eq!(commande_si_jeton(" a1b2c3 zone ", jeton).as_deref(), Some("zone"));
     }
 }

@@ -14,10 +14,6 @@ pub fn installer_lanceur_en_arriere_plan() {}
 #[cfg(target_os = "linux")]
 fn installer_lanceur() -> Result<(), String> {
     let donnees = dirs::data_dir().ok_or("dossier ~/.local/share introuvable")?;
-
-    // Ancienne version (« ClicClac ») : on retire son lanceur et son icône.
-    let _ = std::fs::remove_file(donnees.join("applications/clicclac.desktop"));
-    let _ = std::fs::remove_file(donnees.join("icons/hicolor/256x256/apps/clicclac.png"));
     let exe = crate::maj::programme().map_err(|e| e.to_string())?;
 
     // L'icône (le logo, en 256 × 256).

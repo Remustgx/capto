@@ -23,21 +23,18 @@ impl Calques {
 }
 
 fn chemins(png: &Path) -> Option<(PathBuf, PathBuf)> {
-    chemins_dans(png, ".capto")
-}
-
-/// Ancien emplacement (versions « ClicClac »), relu si besoin.
-fn anciens_chemins(png: &Path) -> Option<(PathBuf, PathBuf)> {
-    chemins_dans(png, ".clicclac")
-}
-
-fn chemins_dans(png: &Path, sous_dossier: &str) -> Option<(PathBuf, PathBuf)> {
-    let dossier = png.parent()?.join(sous_dossier);
+    let dossier = png.parent()?.join(".capto");
     let nom = png.file_stem()?.to_string_lossy().to_string();
     Some((
         dossier.join(format!("{nom}.orig.png")),
         dossier.join(format!("{nom}.json")),
     ))
+}
+
+/// La vignette de la galerie, gardée pour ne pas relire l'image à chaque lancement.
+pub fn vignette(png: &Path) -> Option<PathBuf> {
+    let nom = png.file_stem()?.to_string_lossy().to_string();
+    Some(png.parent()?.join(".capto").join(format!("{nom}.vignette.png")))
 }
 
 /// Enregistre (ou efface, s'il n'y a plus rien à garder) le projet d'une capture.
@@ -46,7 +43,8 @@ pub fn enregistrer(png: &Path, base: &RgbaImage, calques: &Calques) -> Result<()
         return Ok(());
     };
     if calques.est_vide() {
-        supprimer(png);
+        let _ = std::fs::remove_file(orig);
+        let _ = std::fs::remove_file(json);
         return Ok(());
     }
     if let Some(dossier) = orig.parent() {
@@ -64,19 +62,22 @@ pub fn existe(png: &Path) -> bool {
 
 /// Le projet d'une capture, s'il existe : (image sans annotations, calques).
 pub fn charger(png: &Path) -> Option<(RgbaImage, Calques)> {
-    charger_depuis(chemins(png)?).or_else(|| charger_depuis(anciens_chemins(png)?))
-}
-
-fn charger_depuis((orig, json): (PathBuf, PathBuf)) -> Option<(RgbaImage, Calques)> {
+    let (orig, json) = chemins(png)?;
     let texte = std::fs::read_to_string(json).ok()?;
     let calques: Calques = serde_json::from_str(&texte).ok()?;
     let base = image::open(orig).ok()?.to_rgba8();
     Some((base, calques))
 }
 
-pub fn supprimer(png: &Path) {
-    for (orig, json) in [chemins(png), anciens_chemins(png)].into_iter().flatten() {
-        let _ = std::fs::remove_file(orig);
-        let _ = std::fs::remove_file(json);
+/// Capture mise à la corbeille : ses annotations la suivent (restaurée, elle
+/// reste modifiable) ; la vignette, elle, se refait.
+pub fn corbeille(png: &Path) {
+    if let Some((orig, json)) = chemins(png) {
+        for f in [orig, json].into_iter().filter(|f| f.is_file()) {
+            let _ = trash::delete(f);
+        }
+    }
+    if let Some(v) = vignette(png) {
+        let _ = std::fs::remove_file(v);
     }
 }

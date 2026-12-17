@@ -100,6 +100,12 @@ fn main() -> eframe::Result {
         ipc::Instance::Premiere(f) => Some(f),
         ipc::Instance::Inconnue => None,
     };
+    // Windows : l'ancien programme mis de côté par la mise à jour (maj::remplacer),
+    // libre maintenant que le verrou est à nous.
+    #[cfg(windows)]
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = std::fs::remove_file(exe.with_extension("ancien.exe"));
+    }
     let ecouteur = ipc::reserver();
 
     // Wayland interdit à une appli de se mettre « toujours au premier plan ».
