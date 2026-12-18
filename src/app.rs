@@ -259,7 +259,14 @@ impl App {
         commande_initiale: Option<ModeCapture>,
         ecouteur: Option<ipc::Ecouteur>,
     ) -> Self {
-        let r = Reglages::charger();
+        let mut r = Reglages::charger();
+        // Une seule fois (nouvelle installation ou mise à jour) : Capto se lance
+        // au démarrage ; si l'utilisateur le décoche ensuite, on n'y touche plus.
+        if !r.demarrage_impose && bureau::definir_demarrage(true).is_ok() {
+            r.demarrage = true;
+            r.demarrage_impose = true;
+            r.enregistrer();
+        }
         crate::langue::definir(r.langue);
         theme::definir_accent(r.accent);
         sortie::definir_format(r.format_image);
@@ -564,6 +571,7 @@ impl App {
             webcam: self.webcam.clone(),
             raccourcis: self.raccourcis.clone(),
             accueil_vu: self.accueil_vu,
+            demarrage_impose: true,
         }
     }
 

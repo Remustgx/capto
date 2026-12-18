@@ -224,6 +224,10 @@ pub struct Reglages {
     /// vrai, pour ne pas le montrer à qui utilise déjà Capto.
     #[serde(default = "vrai")]
     pub accueil_vu: bool,
+    /// Lancement au démarrage déjà activé d'office une fois (0.12.1) ;
+    /// ensuite, le choix de l'utilisateur fait foi.
+    #[serde(default)]
+    pub demarrage_impose: bool,
 }
 
 fn vrai() -> bool {
@@ -249,12 +253,13 @@ impl Default for Reglages {
             effets_video: OptionsEffets::default(),
             accent: Accent::Orange,
             langue: crate::langue::Langue::Systeme,
-            demarrage: false,
+            demarrage: true,
             // L'icône de barre le remplace (il revient si elle manque).
             widget: false,
             webcam: Webcam::default(),
             raccourcis: Raccourcis::default(),
             accueil_vu: false,
+            demarrage_impose: false,
         }
     }
 }
@@ -409,5 +414,12 @@ mod tests {
         assert!(!Reglages::default().accueil_vu);
         let ancien: Reglages = serde_json::from_str("{\"son\":false}").unwrap();
         assert!(ancien.accueil_vu);
+    }
+
+    #[test]
+    fn demarrage_impose_une_seule_fois() {
+        assert!(!Reglages::default().demarrage_impose);
+        let ancien: Reglages = serde_json::from_str("{\"demarrage\":false}").unwrap();
+        assert!(!ancien.demarrage_impose);
     }
 }
