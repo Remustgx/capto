@@ -102,10 +102,11 @@ impl App {
         }
     }
 
-    /// Après un plantage : proposer d'envoyer le rapport par courriel.
+    /// Après un plantage (envoi automatique décoché) : proposer d'envoyer le rapport.
     fn dessiner_plantage(&mut self, ctx: &egui::Context) {
         let Some(rapport) = &self.plantage else { return };
         let mut fini = false;
+        let mut envoye = false;
         egui::TopBottomPanel::top("plantage")
             .frame(egui::Frame::none().fill(theme::PANNEAU).inner_margin(egui::Margin::symmetric(16.0, 8.0)))
             .show(ctx, |ui| {
@@ -119,11 +120,12 @@ impl App {
                     )
                     .on_hover_text(rapport.as_str());
                     if theme::bouton(ui, Icone::Valider, Some(t!("Envoyer", "Send")), Genre::Principal)
-                        .on_hover_text(tf!("Ouvre un courriel déjà rempli vers {}", "Opens a ready-made email to {}", crate::plantage::ADRESSE))
+                        .on_hover_text(t!("Envoie le rapport aux développeurs", "Sends the report to the developers"))
                         .clicked()
                     {
-                        sortie::ouvrir_lien(&crate::plantage::lien_courriel(rapport));
-                        fini = true;
+                        // Le fil efface le rapport une fois reçu (sinon, il revient).
+                        crate::plantage::envoyer_en_arriere_plan(rapport.clone());
+                        envoye = true;
                     }
                     if theme::bouton(ui, Icone::Fermer, Some(t!("Ignorer", "Dismiss")), Genre::Normal).clicked() {
                         fini = true;
@@ -132,6 +134,8 @@ impl App {
             });
         if fini {
             crate::plantage::effacer();
+        }
+        if fini || envoye {
             self.plantage = None;
         }
     }

@@ -561,6 +561,17 @@ impl App {
                             if let Some(m) = &self.message_systeme {
                                 ui.label(theme::discret(m.as_str()));
                             }
+                            ui.checkbox(
+                                &mut self.envoi_plantages,
+                                t!(
+                                    "Envoyer automatiquement les rapports de plantage",
+                                    "Automatically send crash reports"
+                                ),
+                            )
+                            .on_hover_text(t!(
+                                "Le rapport contient la version de Capto, le système et le message d'erreur.",
+                                "The report holds the Capto version, the system and the error message."
+                            ));
                             ui.add_space(6.0);
                             ui.separator();
                             ui.label(RichText::new(t!("Raccourcis clavier", "Keyboard shortcuts")).strong());

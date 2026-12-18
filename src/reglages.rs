@@ -228,6 +228,9 @@ pub struct Reglages {
     /// ensuite, le choix de l'utilisateur fait foi.
     #[serde(default)]
     pub demarrage_impose: bool,
+    /// Rapports de plantage envoyés tout seuls (sinon : bannière et courriel).
+    #[serde(default = "vrai")]
+    pub envoi_plantages: bool,
 }
 
 fn vrai() -> bool {
@@ -260,6 +263,7 @@ impl Default for Reglages {
             raccourcis: Raccourcis::default(),
             accueil_vu: false,
             demarrage_impose: false,
+            envoi_plantages: true,
         }
     }
 }
@@ -421,5 +425,6 @@ mod tests {
         assert!(!Reglages::default().demarrage_impose);
         let ancien: Reglages = serde_json::from_str("{\"demarrage\":false}").unwrap();
         assert!(!ancien.demarrage_impose);
+        assert!(ancien.envoi_plantages);
     }
 }

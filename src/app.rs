@@ -198,6 +198,7 @@ pub struct App {
     derniere_verif_maj: Instant,
     /// Rapport du dernier plantage, proposé à l'envoi (None : rien à signaler).
     plantage: Option<String>,
+    envoi_plantages: bool,
     /// Page de l'accueil affichée (None : fermé).
     accueil: Option<usize>,
     /// Derniers réglages écrits sur le disque (pour n'écrire qu'aux changements).
@@ -366,7 +367,16 @@ impl App {
             raccourcis: r.raccourcis.clone(),
             accueil_vu: r.accueil_vu,
             derniere_verif_maj: Instant::now(),
-            plantage: crate::plantage::lire(),
+            // Envoi automatique : rien à montrer, le rapport part en arrière-plan.
+            plantage: crate::plantage::lire().and_then(|p| {
+                if r.envoi_plantages {
+                    crate::plantage::envoyer_en_arriere_plan(p);
+                    None
+                } else {
+                    Some(p)
+                }
+            }),
+            envoi_plantages: r.envoi_plantages,
             accueil: (!r.accueil_vu).then_some(0),
 
             fenetre_ouverte,
@@ -572,6 +582,7 @@ impl App {
             raccourcis: self.raccourcis.clone(),
             accueil_vu: self.accueil_vu,
             demarrage_impose: true,
+            envoi_plantages: self.envoi_plantages,
         }
     }
 

@@ -1,10 +1,9 @@
 //! Rapport de plantage : quand Capto plante, le message est gardé dans un
-//! fichier ; au lancement suivant, une bannière propose de l'envoyer par
-//! courriel. Rien ne part sans un clic.
+//! fichier ; au lancement suivant, il part tout seul vers un formulaire
+//! Google (option « envoi automatique », cochée par défaut), sinon une
+//! bannière propose de l'envoyer d'un clic.
 
 use std::path::PathBuf;
-
-pub const ADRESSE: &str = "adresse-retiree@example.invalid";
 
 fn fichier() -> Option<PathBuf> {
     Some(crate::securite::dossier_cache()?.join("plantage.txt"))
@@ -33,53 +32,59 @@ pub fn lire() -> Option<String> {
     std::fs::read_to_string(fichier()?).ok().filter(|t| !t.trim().is_empty())
 }
 
+/// Formulaire Google qui reçoit les rapports (son champ « Rapport »).
+const FORMULAIRE: &str =
+    "https://docs.google.com/forms/d/e/1FAIpQLSeDVpyrscvpXPnLJTWnLLtdvrGpiGKVR8eD8VwQal3_joVc4A/formResponse";
+const CHAMP: &str = "entry.696534396";
+
+/// Envoie le rapport au formulaire, sans rien montrer (bloquant : à lancer
+/// dans un fil). Vrai si Google l'a reçu.
+pub fn envoyer(rapport: &str) -> bool {
+    use std::io::Write;
+    use std::process::Stdio;
+    // Le rapport passe par l'entrée standard : ni limite de longueur ni
+    // caractère spécial à craindre sur la ligne de commande.
+    let Ok(mut p) = crate::sortie::commande("curl")
+        .args(["-fsS", "--max-time", "20", "-o"])
+        .arg(if cfg!(windows) { "NUL" } else { "/dev/null" })
+        .args(["--data-urlencode", &format!("{CHAMP}@-"), FORMULAIRE])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    if let Some(mut entree) = p.stdin.take() {
+        let _ = entree.write_all(rapport.as_bytes());
+    }
+    p.wait().is_ok_and(|s| s.success())
+}
+
+/// Au lancement : envoie en arrière-plan le rapport en attente ; il n'est
+/// effacé qu'une fois reçu (sinon, nouvel essai au prochain lancement).
+pub fn envoyer_en_arriere_plan(rapport: String) {
+    std::thread::spawn(move || {
+        if envoyer(&rapport) {
+            effacer();
+        }
+    });
+}
+
 pub fn effacer() {
     if let Some(f) = fichier() {
         let _ = std::fs::remove_file(f);
     }
 }
 
-/// Lien `mailto:` avec le rapport déjà écrit.
-pub fn lien_courriel(rapport: &str) -> String {
-    // Les liens trop longs sont refusés par certains logiciels de courriel.
-    let rapport: String = rapport.chars().take(1500).collect();
-    let corps = format!(
-        "{}\n\n{rapport}",
-        t!(
-            "Ce que je faisais quand Capto a planté (facultatif) :",
-            "What I was doing when Capto crashed (optional):"
-        )
-    );
-    format!(
-        "mailto:{ADRESSE}?subject={}&body={}",
-        encoder(&format!("Capto {} : plantage", crate::maj::VERSION)),
-        encoder(&corps)
-    )
-}
-
-/// Encodage des adresses web : tout sauf lettres, chiffres et « -_.~ ».
-fn encoder(texte: &str) -> String {
-    texte
-        .bytes()
-        .map(|o| match o {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (o as char).to_string(),
-            _ => format!("%{o:02X}"),
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// Envoie un vrai rapport d'essai au formulaire : `cargo test -- --ignored envoi_reel`.
     #[test]
-    fn courriel_bien_encode() {
-        assert_eq!(encoder("a b&c=é\n"), "a%20b%26c%3D%C3%A9%0A");
-        let lien = lien_courriel(&"x".repeat(5000));
-        assert!(lien.starts_with("mailto:adresse-retiree@example.invalid?subject="));
-        // Aucun caractère qui couperait le lien (espace, &, retour à la ligne).
-        let corps = lien.split("&body=").nth(1).unwrap();
-        assert!(!corps.contains([' ', '&', '\n']));
-        assert!(lien.len() < 2000);
+    #[ignore]
+    fn envoi_reel() {
+        assert!(envoyer("Essai d'envoi automatique (test) — accents é & = ok\nligne 2"));
     }
 }
