@@ -271,6 +271,12 @@ impl App {
             r.demarrage_impose = true;
             r.enregistrer();
         }
+        // Une seule fois aussi (0.12.4) : le widget est affiché.
+        if !r.widget_impose {
+            r.widget = true;
+            r.widget_impose = true;
+            r.enregistrer();
+        }
         crate::langue::definir(r.langue);
         theme::definir_accent(r.accent);
         sortie::definir_format(r.format_image);
@@ -587,6 +593,7 @@ impl App {
             raccourcis: self.raccourcis.clone(),
             accueil_vu: self.accueil_vu,
             demarrage_impose: true,
+            widget_impose: true,
             envoi_plantages: self.envoi_plantages,
         }
     }

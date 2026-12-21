@@ -228,6 +228,10 @@ pub struct Reglages {
     /// ensuite, le choix de l'utilisateur fait foi.
     #[serde(default)]
     pub demarrage_impose: bool,
+    /// Widget déjà affiché d'office une fois (0.12.4) ; ensuite, le choix
+    /// de l'utilisateur fait foi.
+    #[serde(default)]
+    pub widget_impose: bool,
     /// Rapports de plantage envoyés tout seuls (sinon : bannière et courriel).
     #[serde(default = "vrai")]
     pub envoi_plantages: bool,
@@ -257,12 +261,12 @@ impl Default for Reglages {
             accent: Accent::Orange,
             langue: crate::langue::Langue::Systeme,
             demarrage: true,
-            // L'icône de barre le remplace (il revient si elle manque).
-            widget: false,
+            widget: true,
             webcam: Webcam::default(),
             raccourcis: Raccourcis::default(),
             accueil_vu: false,
             demarrage_impose: false,
+            widget_impose: false,
             envoi_plantages: true,
         }
     }
@@ -425,6 +429,7 @@ mod tests {
         assert!(!Reglages::default().demarrage_impose);
         let ancien: Reglages = serde_json::from_str("{\"demarrage\":false}").unwrap();
         assert!(!ancien.demarrage_impose);
+        assert!(!ancien.widget_impose);
         assert!(ancien.envoi_plantages);
     }
 }
