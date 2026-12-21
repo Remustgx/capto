@@ -113,6 +113,18 @@ pub fn souris() -> Option<[i32; 2]> {
     (unsafe { GetCursorPos(&mut p) } != 0).then_some([p.x, p.y])
 }
 
+/// Windows : disposition des écrans (nombre, puis zone qu'ils couvrent
+/// ensemble) ; elle change quand on branche ou débranche un écran.
+#[cfg(windows)]
+pub fn disposition_ecrans() -> [i32; 5] {
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetSystemMetrics(i: i32) -> i32;
+    }
+    // SM_CMONITORS, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN
+    [80, 76, 77, 78, 79].map(|i| unsafe { GetSystemMetrics(i) })
+}
+
 /// Position et taille (en points egui) d'une nouvelle fenêtre qui doit
 /// couvrir exactement cet écran, même si son échelle diffère du principal.
 pub fn fenetre_sur(e: &Ecran, zoom: f32) -> ([f32; 2], [f32; 2]) {

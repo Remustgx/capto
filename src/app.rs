@@ -214,6 +214,9 @@ pub struct App {
     widget_largeur: f32,
     widget_centre_x: f32,
     widget_haut: f32,
+    /// Windows : disposition des écrans au dernier placement du widget.
+    #[cfg(windows)]
+    ecrans_vus: [i32; 5],
     widget_quitte: Option<Instant>,
     succes: Option<Instant>,
     dernier_rappel_devant: Instant,
@@ -387,6 +390,8 @@ impl App {
             widget_largeur: WIDGET_DEPLIE[0],
             widget_centre_x: 0.0,
             widget_haut: 0.0,
+            #[cfg(windows)]
+            ecrans_vus: capture::disposition_ecrans(),
             widget_quitte: None,
             succes: None,
             dernier_rappel_devant: Instant::now(),
@@ -1165,6 +1170,17 @@ impl App {
     }
 
     fn dessiner_widget(&mut self, ctx: &egui::Context) {
+        // Écran branché ou débranché : le widget retourne en haut au centre,
+        // sinon il reste à l'endroit d'un écran qui n'existe plus.
+        #[cfg(windows)]
+        {
+            let ecrans = capture::disposition_ecrans();
+            if ecrans != self.ecrans_vus {
+                self.ecrans_vus = ecrans;
+                self.widget_place = false;
+            }
+            ctx.request_repaint_after(Duration::from_secs(2));
+        }
         // Position de départ : en haut, au centre de l'écran.
         if !self.widget_place {
             if let Some(m) = ctx.input(|i| i.viewport().monitor_size) {
