@@ -17,6 +17,8 @@ pub(super) enum EtatMaj {
         texte: String,
         part: Option<f32>,
     },
+    /// Installée : redémarre dès que rien n'est en cours (vidéo, éditeur…).
+    Installee(PathBuf),
     /// Message affiché (réussite ou échec), jusqu'à ce qu'on le ferme.
     Message(String),
 }
@@ -88,14 +90,27 @@ impl App {
                 }
                 ctx.request_repaint_after(Duration::from_millis(250));
                 match fin {
-                    Some(Ok(exe)) => match maj::relancer(&exe) {
-                        Ok(()) => {
-                            ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close)
-                        }
-                        Err(e) => self.maj = EtatMaj::Message(maj::aide(&e)),
-                    },
+                    Some(Ok(exe)) => self.maj = EtatMaj::Installee(exe),
                     Some(Err(e)) => self.maj = EtatMaj::Message(maj::aide(&e)),
                     None => {}
+                }
+            }
+            EtatMaj::Installee(exe) => {
+                let occupe = self.enregistrement.is_some()
+                    || self.editeur.is_some()
+                    || self.montage.is_some()
+                    || self.export_gif.is_some()
+                    || !matches!(self.etape, Etape::Repos);
+                if occupe {
+                    ctx.request_repaint_after(Duration::from_secs(1));
+                } else {
+                    self.maj = match maj::relancer(exe) {
+                        Ok(()) => {
+                            ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
+                            EtatMaj::Rien
+                        }
+                        Err(e) => EtatMaj::Message(maj::aide(&e)),
+                    };
                 }
             }
             _ => {}
@@ -183,6 +198,15 @@ impl App {
                         } else {
                             ui.spinner();
                         }
+                    }
+                    EtatMaj::Installee(_) => {
+                        ui.label(
+                            RichText::new(t!(
+                                "Mise à jour installée : Capto redémarrera quand l'éditeur ou la vidéo en cours sera fini.",
+                                "Update installed: Capto will restart once the open editor or current video is done."
+                            ))
+                            .color(theme::TEXTE),
+                        );
                     }
                     EtatMaj::Message(m) => {
                         ui.add(egui::Label::new(RichText::new(m).color(theme::TEXTE)).wrap());

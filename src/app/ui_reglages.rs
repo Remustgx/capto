@@ -643,7 +643,9 @@ impl App {
                                 if matches!(self.maj, super::EtatMaj::Verification(..)) {
                                     ui.spinner();
                                     ui.label(theme::discret(t!("Recherche d'une mise à jour…", "Checking for updates…")));
-                                } else if ui.button(t!("Vérifier les mises à jour", "Check for updates")).clicked() {
+                                } else if !matches!(self.maj, super::EtatMaj::Installation { .. } | super::EtatMaj::Installee(_))
+                                    && ui.button(t!("Vérifier les mises à jour", "Check for updates")).clicked()
+                                {
                                     self.maj = super::EtatMaj::verifier(ctx, true);
                                 }
                             });

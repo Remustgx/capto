@@ -70,7 +70,7 @@ fn appimage() -> Option<PathBuf> {
 
 /// Le programme à lancer pour ouvrir Capto (raccourcis, menu, démarrage).
 pub fn programme() -> std::io::Result<PathBuf> {
-    appimage().map_or_else(std::env::current_exe, Ok)
+    appimage().map_or_else(|| std::env::current_exe().map(|e| chemin_vivant(&e)), Ok)
 }
 
 fn suffixe(i: Installation, windows: bool) -> &'static str {

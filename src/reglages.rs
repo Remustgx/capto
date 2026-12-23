@@ -232,7 +232,7 @@ pub struct Reglages {
     /// de l'utilisateur fait foi.
     #[serde(default)]
     pub widget_impose: bool,
-    /// Rapports de plantage envoyés tout seuls (sinon : bannière et courriel).
+    /// Rapports de plantage envoyés tout seuls (sinon : bannière).
     #[serde(default = "vrai")]
     pub envoi_plantages: bool,
 }
@@ -280,8 +280,27 @@ impl Reglages {
     pub fn charger() -> Self {
         fichier()
             .and_then(|f| std::fs::read_to_string(f).ok())
-            .and_then(|t| serde_json::from_str(&t).ok())
+            .map(|t| Self::lire(&t))
             .unwrap_or_default()
+    }
+
+    /// Une valeur inconnue (version plus récente, fichier modifié à la main)
+    /// ne fait perdre que son propre réglage, pas tous les autres.
+    fn lire(texte: &str) -> Self {
+        if let Ok(r) = serde_json::from_str(texte) {
+            return r;
+        }
+        let Ok(serde_json::Value::Object(lus)) = serde_json::from_str(texte) else {
+            return Self::default();
+        };
+        let mut gardes = serde_json::Map::new();
+        for (cle, valeur) in lus {
+            gardes.insert(cle.clone(), valeur);
+            if serde_json::from_value::<Self>(gardes.clone().into()).is_err() {
+                gardes.remove(&cle);
+            }
+        }
+        serde_json::from_value(gardes.into()).unwrap_or_default()
     }
 
     /// Écrit le fichier dans un fil à part (l'interface ne bloque jamais).
@@ -422,6 +441,13 @@ mod tests {
         assert!(!Reglages::default().accueil_vu);
         let ancien: Reglages = serde_json::from_str("{\"son\":false}").unwrap();
         assert!(ancien.accueil_vu);
+    }
+
+    #[test]
+    fn valeur_inconnue_ne_perd_pas_les_autres_reglages() {
+        let r = Reglages::lire(r#"{"son":false,"format_image":"Avif","ips":60,"accueil_vu":true}"#);
+        assert_eq!((r.son, r.ips, r.accueil_vu, r.format_image), (false, 60, true, FormatImage::Png));
+        assert!(Reglages::lire("{ abîmé") == Reglages::default());
     }
 
     #[test]

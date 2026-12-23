@@ -76,9 +76,12 @@ que Capto installe ; il faut se déconnecter et se reconnecter une fois.
 
 ## Vie privée
 
-Tout reste sur l'ordinateur. La seule connexion, c'est la vérification des
-mises à jour. Après un plantage, Capto propose d'envoyer le rapport par courriel ;
-rien ne part sans un clic sur Envoyer.
+Tes captures et tes vidéos restent sur l'ordinateur. Capto se connecte pour deux
+choses : la vérification des mises à jour et les rapports de plantage. Après un
+plantage, le lancement suivant envoie tout seul un rapport (version de Capto,
+système, message d'erreur) au développeur par un formulaire Google. Pour l'éviter,
+décoche « Envoyer automatiquement les rapports de plantage » dans Réglages →
+Système ; Capto demande alors à chaque fois.
 
 Pour montrer les touches pendant un enregistrement, Capto doit avoir le droit de
 lire les périphériques d'entrée, et sous Linux ce droit vaut pour tous les

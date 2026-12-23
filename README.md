@@ -77,8 +77,10 @@ and back in once.
 
 ## Privacy
 
-Everything stays on your machine. The only network call is the update check.
-After a crash, Capto offers to email the error report; nothing is sent unless you click Send.
+Your screenshots and videos stay on your machine. Capto goes online for two things:
+checking for updates, and crash reports. After a crash, the next launch automatically sends a
+report (Capto version, system, error message) to the developer through a Google Form. To stop
+this, untick "Automatically send crash reports" in Settings → System; Capto then asks each time.
 
 To show the keys you press during a recording, Capto has to be allowed to read
 input devices, and on Linux that permission covers every program running as

@@ -50,9 +50,13 @@ pub fn enregistrer(png: &Path, base: &RgbaImage, calques: &Calques) -> Result<()
     if let Some(dossier) = orig.parent() {
         std::fs::create_dir_all(dossier).map_err(|e| e.to_string())?;
     }
-    base.save(&orig).map_err(|e| e.to_string())?;
+    crate::sortie::sauvegarder_sur(base, &orig)?;
     let texte = serde_json::to_string(calques).map_err(|e| e.to_string())?;
-    std::fs::write(&json, texte).map_err(|e| e.to_string())
+    // Fichier temporaire puis renommage : jamais d'annotations à moitié écrites.
+    let tmp = json.with_extension("json.tmp");
+    std::fs::write(&tmp, texte)
+        .and_then(|()| std::fs::rename(&tmp, &json))
+        .map_err(|e| e.to_string())
 }
 
 /// Le projet de cette capture est-il écrit sur le disque ?

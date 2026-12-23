@@ -49,6 +49,8 @@ type ResultatCapture = Result<Vec<(Option<capture::Ecran>, RgbaImage)>, String>;
 pub const WIDGET_REPLIE: [f32; 2] = [150.0, 14.0];
 /// Barre dépliée au survol (largeur de départ : elle prend ensuite celle de son contenu).
 const WIDGET_DEPLIE: [f32; 2] = [415.0, 52.0];
+/// Linux : sans mouvement de souris depuis ce temps, elle est jugée partie.
+const SOURIS_IMMOBILE: Duration = Duration::from_millis(1500);
 const TAILLE_FENETRE: [f32; 2] = [1150.0, 760.0];
 /// Choix du retardateur, en secondes.
 const DELAIS: [u32; 4] = [0, 3, 5, 10];
@@ -218,6 +220,10 @@ pub struct App {
     #[cfg(windows)]
     ecrans_vus: [i32; 5],
     widget_quitte: Option<Instant>,
+    /// Dernier mouvement de la souris sur le widget.
+    widget_bouge: Instant,
+    /// Dernier repli du widget.
+    widget_replie_le: Instant,
     succes: Option<Instant>,
     dernier_rappel_devant: Instant,
 
@@ -298,8 +304,15 @@ impl App {
         // toutes les 30 s (sans rien redessiner, donc sans clignotement).
         std::thread::spawn(|| {
             std::thread::sleep(Duration::from_millis(1500));
+            let mut bureau = xprop("_NET_DESKTOP_GEOMETRY");
             loop {
                 demander_premier_plan();
+                // Écran branché ou débranché : le widget revient en haut au centre.
+                let ici = xprop("_NET_DESKTOP_GEOMETRY");
+                if ici.is_some() && ici != bureau {
+                    bureau = ici;
+                    ipc::envoyer_local("replacer");
+                }
                 std::thread::sleep(Duration::from_secs(30));
             }
         });
@@ -399,6 +412,8 @@ impl App {
             #[cfg(windows)]
             ecrans_vus: capture::disposition_ecrans(),
             widget_quitte: None,
+            widget_bouge: Instant::now(),
+            widget_replie_le: Instant::now(),
             succes: None,
             dernier_rappel_devant: Instant::now(),
 
@@ -1076,6 +1091,13 @@ impl App {
                     let oui = !e.en_pause();
                     e.mettre_en_pause(oui);
                 }
+            } else if commande == "replacer" {
+                // (monitor_size reste à l'ancien écran : winit ne le relit pas.)
+                if let Some((x, y)) = xprop("_GTK_WORKAREAS_D0").and_then(|t| place_principale(&t)) {
+                    let ppp = ctx.pixels_per_point();
+                    (self.widget_centre_x, self.widget_haut) = (x / ppp, y / ppp);
+                    self.placer_widget(ctx);
+                }
             } else if commande == "panneau" {
                 self.basculer_panneau(ctx);
             } else if commande == "quitter" {
@@ -1207,20 +1229,44 @@ impl App {
         }
 
         // Se déplie au survol, se replie peu après le départ de la souris.
-        let survol = ctx.input(|i| i.pointer.hover_pos().is_some());
+        let (present, bouge) = ctx.input(|i| {
+            let bouge = i.events.iter().any(|e| {
+                matches!(
+                    e,
+                    egui::Event::PointerMoved(_)
+                        | egui::Event::PointerButton { .. }
+                        | egui::Event::MouseWheel { .. }
+                )
+            });
+            (i.pointer.hover_pos().is_some(), bouge)
+        });
+        // (Le repli change la fenêtre sous la souris : X envoie alors un faux
+        // mouvement, qui la redéplierait aussitôt.)
+        if bouge && self.widget_replie_le.elapsed() > Duration::from_millis(300) {
+            self.widget_bouge = Instant::now();
+        }
+        // L'utilisateur le déplace : on retient le nouvel endroit.
+        if self.widget_deplie && self.widget_glisse {
+            if let Some(r) = ctx.input(|i| i.viewport().outer_rect) {
+                let ici = (r.center().x, r.top());
+                if (r.width() - self.widget_largeur).abs() < 2.0
+                    && ici != (self.widget_centre_x, self.widget_haut)
+                {
+                    (self.widget_centre_x, self.widget_haut) = ici;
+                    self.widget_bouge = Instant::now();
+                    self.widget_quitte = None;
+                }
+            }
+        }
+        let survol = souris_sur_widget(present, self.widget_bouge.elapsed());
         if survol {
             self.widget_quitte = None;
             if !self.widget_deplie {
                 self.widget_deplie = true;
                 self.placer_widget(ctx);
-            } else if self.widget_glisse {
-                // L'utilisateur l'a déplacé : on retient le nouvel endroit.
-                if let Some(r) = ctx.input(|i| i.viewport().outer_rect) {
-                    if (r.width() - self.widget_largeur).abs() < 2.0 {
-                        self.widget_centre_x = r.center().x;
-                        self.widget_haut = r.top();
-                    }
-                }
+            }
+            if cfg!(target_os = "linux") {
+                ctx.request_repaint_after(SOURIS_IMMOBILE.saturating_sub(self.widget_bouge.elapsed()));
             }
         } else if self.widget_deplie {
             let depuis = *self.widget_quitte.get_or_insert_with(Instant::now);
@@ -1228,6 +1274,7 @@ impl App {
                 self.widget_deplie = false;
                 self.widget_glisse = false;
                 self.widget_quitte = None;
+                self.widget_replie_le = Instant::now();
                 self.placer_widget(ctx);
             } else {
                 ctx.request_repaint_after(Duration::from_millis(100));
@@ -2081,6 +2128,20 @@ impl eframe::App for App {
         }
         self.dessiner_widget(ctx);
     }
+
+    /// Quitter avec l'éditeur ouvert : comme si on l'avait fermé, les
+    /// retouches sont gardées (si l'enregistrement automatique est coché).
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        let Some(ed) = self.editeur.take().filter(|_| self.sauvegarde_auto) else {
+            return;
+        };
+        let (Some(image), Some(c)) = (ed.image_si_modifiee(), self.historique.get_mut(ed.index)) else {
+            return;
+        };
+        c.projet = Some(ed.etat());
+        c.image = Some(image);
+        self.enregistrer(ed.index);
+    }
 }
 
 /// Une carte de la galerie : vignette, date, dimensions.
@@ -2235,18 +2296,21 @@ fn carte_video(ui: &mut egui::Ui, v: &Video, choisie: bool) -> egui::Response {
     rep.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// La souris est-elle vraiment sur le widget ? Quand elle passe du widget à la
+/// barre de GNOME, au bureau ou à une appli Wayland, XWayland n'annonce pas
+/// toujours son départ (et la croit encore là si on le lui demande) : le widget
+/// restait déplié. Sous Linux, on exige donc un mouvement récent.
+fn souris_sur_widget(present: bool, immobile: Duration) -> bool {
+    present && (!cfg!(target_os = "linux") || immobile < SOURIS_IMMOBILE)
+}
+
 /// Hauteur de la barre du haut de GNOME, en points : lue dans la « zone de
 /// travail » que GNOME publie (_NET_WORKAREA), sinon 32 (sa hauteur habituelle).
 fn haut_barre_gnome(pixels_par_point: f32) -> f32 {
     #[cfg(target_os = "linux")]
     {
-        let sortie = std::process::Command::new("xprop")
-            .args(["-root", "-notype", "_NET_WORKAREA"])
-            .stderr(std::process::Stdio::null())
-            .output();
-        if let Ok(s) = sortie {
+        if let Some(texte) = xprop("_NET_WORKAREA") {
             // « _NET_WORKAREA = 0, 32, 1920, 1048, … » : le 2e nombre.
-            let texte = String::from_utf8_lossy(&s.stdout);
             let y = texte
                 .split('=')
                 .nth(1)
@@ -2265,6 +2329,28 @@ fn haut_barre_gnome(pixels_par_point: f32) -> f32 {
     }
 }
 
+/// Une propriété que GNOME publie sur le bureau (« NOM = 0, 32, … »). None ailleurs.
+fn xprop(nom: &str) -> Option<String> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let s = std::process::Command::new("xprop")
+        .args(["-root", "-notype", nom])
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    s.status.success().then(|| String::from_utf8_lossy(&s.stdout).into_owned())
+}
+
+/// Haut et centre de l'écran principal (celui de la barre de GNOME), d'après
+/// les zones de travail « x, y, l, h » de chaque écran.
+fn place_principale(texte: &str) -> Option<(f32, f32)> {
+    let n: Vec<f32> = texte.split_once('=')?.1.split(',').filter_map(|v| v.trim().parse().ok()).collect();
+    let zones = || n.chunks_exact(4);
+    let z = zones().find(|z| z[1] > 0.0).or_else(|| zones().next())?;
+    Some((z[0] + z[2] / 2.0, z[1]))
+}
+
 /// Demande à GNOME de garder le widget devant toutes les fenêtres et sur
 /// tous les bureaux, comme le fait `wmctrl` (que GNOME 50 écoute, lui).
 fn demander_premier_plan() {
@@ -2280,4 +2366,27 @@ fn demander_premier_plan() {
                 .status();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn widget_sur_l_ecran_principal() {
+        let p = |t: &str| place_principale(&format!("_GTK_WORKAREAS_D0 = {t}\n"));
+        assert_eq!(p("0, 32, 1920, 1048"), Some((960.0, 32.0)));
+        // Principal (avec la barre) à droite d'un autre écran.
+        assert_eq!(p("0, 0, 2560, 1440, 2560, 32, 1920, 1048"), Some((3520.0, 32.0)));
+        assert_eq!(p("0, 0, 1920, 1080"), Some((960.0, 0.0)));
+        assert_eq!(place_principale("_GTK_WORKAREAS_D0:  not found."), None);
+    }
+
+    #[test]
+    fn souris_partie_sans_prevenir() {
+        assert!(souris_sur_widget(true, Duration::ZERO));
+        assert!(!souris_sur_widget(false, Duration::ZERO));
+        // Linux : XWayland la croit encore là, mais elle ne bouge plus. Windows : annonce fiable.
+        assert_eq!(souris_sur_widget(true, SOURIS_IMMOBILE), !cfg!(target_os = "linux"));
+    }
 }

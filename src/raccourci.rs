@@ -159,7 +159,8 @@ mod imp {
             }
             let s = schema(id);
             let actuelle = gsettings(&["get", &s, "command"])?;
-            if actuelle.len() > 2 && !actuelle.contains(&exe) {
+            // (« (deleted) » : écrit par une ancienne version après une mise à jour par apt.)
+            if actuelle.len() > 2 && (!actuelle.contains(&exe) || actuelle.contains(" (deleted)")) {
                 gsettings(&["set", &s, "command", &gv(&format!("\"{exe}\" {option}"))])?;
             }
         }

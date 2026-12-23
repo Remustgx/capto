@@ -251,7 +251,14 @@ impl App {
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("png"));
         if !est_png {
-            chemin.set_extension("png");
+            // « photo.jpg » → « photo.jpg.png » : la boîte n'a pas demandé la
+            // permission d'écraser ce fichier-là.
+            chemin.as_mut_os_string().push(".png");
+            if chemin.exists() {
+                self.statut = tf!("Ce fichier existe déjà : {}", "This file already exists: {}", chemin.display());
+                self.notifier_editeur();
+                return;
+            }
         }
         self.statut = match sortie::sauvegarder_sur(image, &chemin) {
             Ok(()) => tf!("Enregistrée sous {}", "Saved as {}", chemin.display()),

@@ -377,22 +377,11 @@ fn enregistrer(
             .ok_or_else(|| t!("Aucun écran partagé", "No screen shared").to_string())?;
         let fd = proxy.open_pipe_wire_remote(&session).await.map_err(err)?;
 
-        // La zone a été choisie sur une capture de tous les écrans : on la
-        // ramène dans le repère de l'écran filmé.
-        let zone = zone.map(|[x, y, w, h]| {
-            let (px, py) = flux.position().unwrap_or((0, 0));
-            [
-                x.saturating_sub(px.max(0) as u32),
-                y.saturating_sub(py.max(0) as u32),
-                w,
-                h,
-            ]
-        });
-
         let resultat = encoder(
             fd,
             flux.pipe_wire_node_id(),
             zone,
+            (flux.position().unwrap_or((0, 0)), flux.size()),
             r,
             sortie,
             arret,
@@ -411,6 +400,7 @@ fn encoder(
     fd: std::os::fd::OwnedFd,
     noeud: u32,
     zone: Zone,
+    (position, taille): ((i32, i32), Option<(i32, i32)>),
     r: Reglages,
     sortie: &Path,
     arret: &Receiver<()>,
@@ -457,6 +447,48 @@ fn encoder(
         .stdout
         .take()
         .ok_or_else(|| t!("Flux vidéo indisponible", "Video stream unavailable").to_string())?;
+
+    // L'en-tête donne la vraie taille de l'écran filmé. Lu dans un fil : le
+    // bouton Arrêter doit marcher même si GNOME n'envoie aucune image.
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(lire_entete_y4m(std::io::BufReader::with_capacity(1 << 20, video_gst)));
+    });
+    let limite = Instant::now() + Duration::from_secs(15);
+    let debut = loop {
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(Ok((flux, entete, dims))) => {
+                break zone
+                    .map(|z| zone_sur_flux(z, position, taille, dims))
+                    .transpose()
+                    .inspect_err(|_| {
+                        // GNOME redemandera quoi partager au prochain essai.
+                        oublier_ecran();
+                    })
+                    .map(|zone| (flux, entete, dims, zone));
+            }
+            Err(RecvTimeoutError::Timeout) if Instant::now() < limite => {
+                if !matches!(arret.try_recv(), Err(mpsc::TryRecvError::Empty)) {
+                    break Err(t!("Enregistrement annulé", "Recording cancelled").to_string());
+                }
+            }
+            _ => {
+                break Err(tf!(
+                    "La vidéo n'a pas pu être enregistrée. {}",
+                    "The video couldn't be recorded. {}",
+                    fin_du_journal(&journal_gst)
+                ))
+            }
+        }
+    };
+    let (video_gst, entete, dims, zone) = match debut {
+        Ok(d) => d,
+        Err(e) => {
+            let _ = gst.kill();
+            let _ = gst.wait();
+            return Err(e);
+        }
+    };
 
     // Le micro passe lui aussi par Capto (son brut via un tube nommé), pour
     // être coupé pendant les pauses en même temps que l'image.
@@ -581,7 +613,7 @@ fn encoder(
         let pause = pause.clone();
         std::thread::spawn(move || {
             if let Some(entree) = entree_ffmpeg {
-                let _ = relayer_y4m(video_gst, entree, &pause);
+                let _ = relayer_y4m(video_gst, entete, dims, entree, &pause);
             }
         })
     };
@@ -651,19 +683,12 @@ fn encoder(
     verifier_resultat(ffmpeg_ok, sortie, &journal_ffmpeg, Some(journal_gst.as_path()))
 }
 
-/// Recopie un flux Y4M image par image, sauf pendant la pause.
+/// Lit « YUV4MPEG2 W1920 H1080 F30:1 … C420… » : (reste du flux, en-tête, taille).
 #[cfg(target_os = "linux")]
-fn relayer_y4m(
-    source: impl std::io::Read,
-    destination: impl std::io::Write + Send + 'static,
-    pause: &AtomicBool,
-) -> std::io::Result<()> {
-    use std::io::{BufRead, BufReader, BufWriter, Read, Write};
-    let mut lecteur = BufReader::with_capacity(1 << 20, source);
-
-    // En-tête : « YUV4MPEG2 W1920 H1080 F30:1 … C420… »
+#[allow(clippy::type_complexity)]
+fn lire_entete_y4m<R: std::io::BufRead>(mut flux: R) -> std::io::Result<(R, Vec<u8>, (usize, usize))> {
     let mut entete = Vec::new();
-    lecteur.read_until(b'\n', &mut entete)?;
+    flux.read_until(b'\n', &mut entete)?;
     let texte = String::from_utf8_lossy(&entete).to_string();
     let valeur = |lettre: char| -> Option<usize> {
         texte
@@ -671,9 +696,50 @@ fn relayer_y4m(
             .find_map(|m| m.strip_prefix(lettre))
             .and_then(|v| v.parse().ok())
     };
-    let (Some(l), Some(h)) = (valeur('W'), valeur('H')) else {
-        return Err(std::io::Error::other("en-tête Y4M illisible"));
+    match (valeur('W'), valeur('H')) {
+        (Some(l), Some(h)) => Ok((flux, entete, (l, h))),
+        _ => Err(std::io::Error::other("en-tête Y4M illisible")),
+    }
+}
+
+/// La zone, choisie sur une capture de tous les écrans, ramenée dans l'écran
+/// filmé (`dims` : ses vrais pixels) et rognée à ses bords. Erreur si elle est
+/// sur un autre écran : ffmpeg filmait alors un autre endroit, sans rien dire.
+/// GNOME donne position et taille en points : on en tire l'échelle.
+/// shortcut: écrans à la même échelle ; à revoir si une zone est décalée avec des échelles mélangées.
+#[cfg(target_os = "linux")]
+fn zone_sur_flux(
+    [x, y, w, h]: [u32; 4],
+    position: (i32, i32),
+    taille: Option<(i32, i32)>,
+    dims: (usize, usize),
+) -> Result<[u32; 4], String> {
+    let echelle = taille.filter(|t| t.0 > 0).map_or(1.0, |t| dims.0 as f64 / t.0 as f64);
+    let rogner = |debut: u32, long: u32, origine: i32, max: usize| {
+        let a = debut as i64 - (origine as f64 * echelle).round() as i64;
+        let (a, b) = (a.max(0), (a + long as i64).min(max as i64));
+        (b - a >= 2).then_some((a as u32, (b - a) as u32))
     };
+    match (rogner(x, w, position.0, dims.0), rogner(y, h, position.1, dims.1)) {
+        (Some((x, w)), Some((y, h))) => Ok([x, y, w, h]),
+        _ => Err(t!(
+            "La zone est sur un autre écran que celui partagé. Réessaie et choisis l'écran de la zone.",
+            "The area is on a different screen than the shared one. Try again and pick the area's screen."
+        )
+        .to_string()),
+    }
+}
+
+/// Recopie un flux Y4M image par image, sauf pendant la pause.
+#[cfg(target_os = "linux")]
+fn relayer_y4m(
+    mut lecteur: impl std::io::BufRead,
+    entete: Vec<u8>,
+    (l, h): (usize, usize),
+    destination: impl std::io::Write + Send + 'static,
+    pause: &AtomicBool,
+) -> std::io::Result<()> {
+    use std::io::{BufWriter, Write};
     // I420 : luminance pleine + deux plans de chrominance divisés par deux.
     let taille_image = l * h + 2 * l.div_ceil(2) * h.div_ceil(2);
 
@@ -994,4 +1060,67 @@ pub fn exporter_gif(mp4: &Path) -> Result<PathBuf, String> {
         ..Default::default()
     };
     crate::montage::exporter_vers(mp4, 0.0, f64::INFINITY, &o, chemin_gif(mp4))
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use std::io::{Cursor, Read, Write};
+
+    /// Met en pause ou relance quand la lecture atteint certaines images.
+    struct Source<'a>(Cursor<Vec<u8>>, &'a AtomicBool, usize, std::ops::Range<usize>);
+    impl Read for Source<'_> {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            let image = self.0.position() as usize / self.2;
+            self.1.store(self.3.contains(&image), Ordering::Relaxed);
+            let n = b.len().min(self.2 - self.0.position() as usize % self.2);
+            self.0.read(&mut b[..n])
+        }
+    }
+
+    #[derive(Clone, Default)]
+    struct Sortie(Arc<std::sync::Mutex<Vec<u8>>>);
+    impl Write for Sortie {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn la_pause_retire_des_images_entieres() {
+        // Images 4 × 2 (12 octets) remplies de leur numéro ; pause sur 2, 3 et 4.
+        let entete = b"YUV4MPEG2 W4 H2 F30:1 C420\n".to_vec();
+        let image = |n: u8| [b"FRAME\n".as_slice(), &[n; 12]].concat();
+        let (flux, lu, dims) = lire_entete_y4m(Cursor::new(entete.clone())).unwrap();
+        assert_eq!((flux.position() as usize, &lu, dims), (entete.len(), &entete, (4, 2)));
+        assert!(lire_entete_y4m(Cursor::new(b"rien\n".to_vec())).is_err());
+
+        let pause = AtomicBool::new(false);
+        let source = Source(Cursor::new((0..8).flat_map(image).collect()), &pause, 18, 2..5);
+        let sortie = Sortie::default();
+        // Tampon d'une image : la pause change exactement entre deux images.
+        relayer_y4m(std::io::BufReader::with_capacity(18, source), entete.clone(), dims, sortie.clone(), &pause).unwrap();
+        let attendu = [entete, [0, 1, 5, 6, 7].into_iter().flat_map(image).collect()].concat();
+        assert_eq!(*sortie.0.lock().unwrap(), attendu);
+    }
+
+    #[test]
+    fn zone_dans_l_ecran_filme() {
+        let z = |zone, position, taille| zone_sur_flux(zone, position, Some(taille), (1920, 1080)).ok();
+        assert_eq!(z([10, 20, 300, 200], (0, 0), (1920, 1080)), Some([10, 20, 300, 200]));
+        // Deuxième écran, à droite.
+        assert_eq!(z([2020, 20, 300, 200], (1920, 0), (1920, 1080)), Some([100, 20, 300, 200]));
+        // À cheval : rognée au bord.
+        assert_eq!(z([1800, 0, 300, 200], (0, 0), (1920, 1080)), Some([1800, 0, 120, 200]));
+        assert_eq!(z([1800, 0, 300, 200], (1920, 0), (1920, 1080)), Some([0, 0, 180, 200]));
+        // Sur l'autre écran : refusée.
+        assert_eq!(z([2020, 20, 300, 200], (0, 0), (1920, 1080)), None);
+        assert_eq!(z([10, 20, 300, 200], (1920, 0), (1920, 1080)), None);
+        // Échelle 200 % : GNOME annonce des points, la zone est en pixels.
+        assert_eq!(z([1930, 0, 300, 200], (960, 0), (960, 540)), Some([10, 0, 300, 200]));
+    }
 }
