@@ -63,8 +63,8 @@ you can fix a typo the next day.
 
 **Video.** Record an area or the whole screen to MP4, with the mic, pause and
 a 3-2-1 countdown. While recording it can show your clicks, the keys you press,
-scrolling and a webcam bubble. Then trim the start and end and export to MP4,
-WebM or GIF.
+scrolling and a webcam bubble. Then trim, crop, change the speed, grab a
+frame or merge several videos, and export to MP4, WebM or GIF.
 
 **Windows** has everything except the mic, pause, webcam and on-screen effects
 (those rely on GNOME for now). If Print Screen opens the Windows snipping tool

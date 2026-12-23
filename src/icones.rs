@@ -9,6 +9,8 @@ use eframe::egui::{vec2, Align2, Color32, FontId, Painter, Pos2, Rect, Shape, St
 pub enum Icone {
     Pointeur,
     Ciseaux,
+    Fusion,
+    Son,
     Video,
     Stop,
     Pause,
@@ -200,6 +202,16 @@ pub fn dessiner(p: &Painter, r: Rect, icone: Icone, c: Color32) {
                 FontId::proportional(7.0 * s),
                 c,
             );
+        }
+        Icone::Son => {
+            ferme(vec![pt(2.5, 7.0), pt(5.5, 7.0), pt(9.5, 3.5), pt(9.5, 14.5), pt(5.5, 11.0), pt(2.5, 11.0)]);
+            ligne(vec![pt(12.0, 6.5), pt(13.0, 9.0), pt(12.0, 11.5)]);
+            ligne(vec![pt(14.3, 4.5), pt(16.0, 9.0), pt(14.3, 13.5)]);
+        }
+        Icone::Fusion => {
+            ligne(vec![pt(3.5, 2.5), pt(9.0, 9.0), pt(14.5, 2.5)]);
+            ligne(vec![pt(9.0, 9.0), pt(9.0, 15.5)]);
+            ligne(vec![pt(5.8, 12.5), pt(9.0, 15.7), pt(12.2, 12.5)]);
         }
         Icone::Ciseaux => {
             p.circle_stroke(pt(5.0, 13.5), 2.6 * s, trait_);

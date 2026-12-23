@@ -34,11 +34,13 @@ struct Flux {
 }
 
 impl Flux {
-    fn lancer(mp4: &Path, depart: f64, (l, h): (u32, u32)) -> Option<Self> {
+    fn lancer(mp4: &Path, depart: f64, (l, h): (u32, u32), vitesse: f64) -> Option<Self> {
+        // En accéléré : moins d'images décodées, l'affichage reste à 30 par seconde.
+        let pas = vitesse.max(1.0) / IPS;
         let mut enfant = crate::sortie::commande("ffmpeg")
             .args(["-v", "error", "-ss", &format!("{depart:.3}"), "-i"])
             .arg(mp4)
-            .args(["-an", "-vf", &format!("fps={IPS},scale={l}:{h}"), "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+            .args(["-an", "-vf", &format!("fps={},scale={l}:{h}", 1.0 / pas), "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -54,7 +56,7 @@ impl Flux {
                     break;
                 }
                 let image = egui::ColorImage::from_rgba_unmultiplied([l as usize, h as usize], &octets);
-                if tx.send((depart + n as f64 / IPS, image)).is_err() {
+                if tx.send((depart + n as f64 * pas, image)).is_err() {
                     break;
                 }
             }
@@ -73,9 +75,10 @@ impl Drop for Flux {
 struct Son(Child);
 
 impl Son {
-    fn lancer(mp4: &Path, depart: f64) -> Option<Self> {
+    fn lancer(mp4: &Path, depart: f64, vitesse: f64) -> Option<Self> {
         crate::sortie::commande("ffplay")
             .args(["-nodisp", "-vn", "-autoexit", "-loglevel", "quiet", "-ss", &format!("{depart:.3}")])
+            .args(["-af", &format!("atempo={vitesse}")])
             .arg(mp4)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -127,6 +130,10 @@ pub struct Lecteur {
     duree: f64,
     /// Taille décodée ; None tant que `infos` n'a pas répondu (ou vidéo illisible).
     taille: Option<(u32, u32)>,
+    /// Taille réelle de la vidéo.
+    source: Option<(u32, u32)>,
+    vitesse: f64,
+    muet: bool,
     /// Durée et taille lues dans un fil (`ffmpeg -i` prend ~0,45 s : l'interface gelait).
     infos: Option<Receiver<(Option<f64>, Option<(u32, u32)>)>>,
     /// Position (s) au dernier départ ou à la pause.
@@ -158,6 +165,9 @@ impl Lecteur {
             chemin: mp4.to_path_buf(),
             duree: 0.0,
             taille: None,
+            source: None,
+            vitesse: 1.0,
+            muet: false,
             infos: Some(rx),
             position: 0.0,
             joue: false,
@@ -174,29 +184,63 @@ impl Lecteur {
         l
     }
 
-    fn maintenant(&self) -> f64 {
-        let t = self.position + self.depart.map_or(0.0, |d| d.elapsed().as_secs_f64());
+    /// Durée et taille réelle, dès qu'elles sont connues.
+    pub fn infos(&self) -> Option<(f64, (u32, u32))> {
+        Some((self.duree, self.source?)).filter(|(d, _)| *d > 0.0)
+    }
+
+    /// `ffmpeg -i` a répondu (même si la vidéo est illisible).
+    pub fn infos_lues(&self) -> bool {
+        self.infos.is_none()
+    }
+
+    pub fn image(&self) -> Option<&egui::TextureHandle> {
+        self.image.as_ref()
+    }
+
+    /// En pause, l'image demandée par `aller` n'est pas encore là.
+    pub fn attend_image(&self) -> bool {
+        !self.joue && self.flux.is_some()
+    }
+
+    /// Change la vitesse et le son, sans arrêter la lecture.
+    pub fn regler(&mut self, vitesse: f64, muet: bool) {
+        if (vitesse, muet) == (self.vitesse, self.muet) {
+            return;
+        }
+        let lecture = self.joue;
+        if lecture {
+            self.pause();
+        }
+        (self.vitesse, self.muet) = (vitesse, muet);
+        if lecture {
+            self.lire();
+        }
+    }
+
+    pub fn maintenant(&self) -> f64 {
+        let t = self.position + self.depart.map_or(0.0, |d| d.elapsed().as_secs_f64() * self.vitesse);
         t.min(self.duree.max(0.0))
     }
 
-    fn en_lecture(&self) -> bool {
+    pub fn en_lecture(&self) -> bool {
         self.joue
     }
 
-    fn lire(&mut self) {
+    pub fn lire(&mut self) {
         if self.position >= self.duree - 0.05 {
             self.position = 0.0; // relire depuis le début
         }
         self.suivante = None;
         self.flux = self.decoder();
-        if self.taille.is_some() {
-            self.son = Son::lancer(&self.chemin, self.position);
+        if self.taille.is_some() && !self.muet {
+            self.son = Son::lancer(&self.chemin, self.position, self.vitesse);
         }
         self.joue = true;
         self.depart = None;
     }
 
-    fn pause(&mut self) {
+    pub fn pause(&mut self) {
         self.position = self.maintenant();
         self.joue = false;
         self.depart = None;
@@ -214,7 +258,7 @@ impl Lecteur {
     }
 
     /// Va à `t` (s). En pause : décode juste l'image de cet instant.
-    fn aller(&mut self, t: f64) {
+    pub fn aller(&mut self, t: f64) {
         let lecture = self.en_lecture();
         self.pause();
         self.position = t.clamp(0.0, self.duree.max(0.0));
@@ -227,7 +271,9 @@ impl Lecteur {
 
     /// Un décodeur à la position courante (dès que la taille est connue).
     fn decoder(&self) -> Option<Flux> {
-        Flux::lancer(&self.chemin, self.position, self.taille?)
+        // (Tout à la fin, il n'y a plus d'image à décoder.)
+        let depart = self.position.min(self.duree - 0.1).max(0.0);
+        Flux::lancer(&self.chemin, depart, self.taille?, self.vitesse)
     }
 
     /// Vrai si la vidéo n'a pas pu être lue (ni durée ni taille).
@@ -236,15 +282,18 @@ impl Lecteur {
     }
 
     /// Reçoit les images à l'heure, met la texture à jour.
-    fn avancer(&mut self, ctx: &egui::Context) {
+    pub fn avancer(&mut self, ctx: &egui::Context) {
         if let Some(rx) = &self.infos {
             match rx.try_recv() {
                 Ok((duree, taille)) => {
                     self.infos = None;
                     self.duree = duree.unwrap_or(0.0);
+                    self.source = taille;
                     self.taille = taille.map(taille_decodee);
                     if self.joue {
                         self.lire(); // image et son partent ensemble
+                    } else {
+                        self.flux = self.decoder();
                     }
                 }
                 Err(mpsc::TryRecvError::Empty) => {
@@ -258,7 +307,15 @@ impl Lecteur {
         let mut a_montrer = None;
         loop {
             if self.suivante.is_none() {
-                self.suivante = self.flux.as_ref().and_then(|f| f.rx.try_recv().ok());
+                match self.flux.as_ref().map(|f| f.rx.try_recv()) {
+                    Some(Ok(i)) => self.suivante = Some(i),
+                    // ffmpeg n'a rien donné : ne pas l'attendre sans fin.
+                    Some(Err(mpsc::TryRecvError::Disconnected)) if self.depart.is_none() => {
+                        self.pause();
+                        break;
+                    }
+                    _ => {}
+                }
             }
             match self.suivante.take() {
                 // En pause, la première image reçue est celle demandée (aller).
@@ -292,7 +349,7 @@ impl Lecteur {
         // si elle n'est pas encore décodée.
         if self.en_lecture() || self.flux.is_some() {
             let attente = match &self.suivante {
-                Some((ti, _)) if self.depart.is_some() => (ti - self.maintenant()).clamp(0.001, 0.05),
+                Some((ti, _)) if self.depart.is_some() => ((ti - self.maintenant()) / self.vitesse).clamp(0.001, 0.05),
                 _ => 0.004,
             };
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(attente));

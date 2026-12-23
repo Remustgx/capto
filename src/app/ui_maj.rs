@@ -100,6 +100,7 @@ impl App {
                     || self.editeur.is_some()
                     || self.montage.is_some()
                     || self.export_gif.is_some()
+                    || self.fusion.is_some()
                     || !matches!(self.etape, Etape::Repos);
                 if occupe {
                     ctx.request_repaint_after(Duration::from_secs(1));

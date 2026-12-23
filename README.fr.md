@@ -62,8 +62,9 @@ l'éditeur : on peut corriger une faute le lendemain.
 
 **Vidéo.** Une zone ou tout l'écran en MP4, avec le micro, la pause et un
 compte à rebours. Pendant l'enregistrement, Capto peut montrer les clics, les
-touches, le défilement et une bulle webcam. Ensuite on coupe le début et la fin
-et on exporte en MP4, WebM ou GIF.
+touches, le défilement et une bulle webcam. Ensuite on coupe, on recadre, on
+change la vitesse, on extrait une image ou on fusionne plusieurs vidéos, et on
+exporte en MP4, WebM ou GIF.
 
 **Sous Windows**, tout y est sauf le micro, la pause, la webcam et les effets à
 l'écran (ils passent par GNOME pour l'instant). Si Impr. écran ouvre l'outil de

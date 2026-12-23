@@ -254,6 +254,9 @@ pub struct App {
     export_gif: Option<(PathBuf, Receiver<Result<PathBuf, String>>)>,
     /// Éditeur vidéo (couper début / fin) ouvert sur une vidéo.
     montage: Option<Montage>,
+    /// Vidéos à mettre à la suite de celle choisie, dans l'ordre des clics.
+    a_fusionner: Vec<PathBuf>,
+    fusion: Option<Receiver<Result<PathBuf, String>>>,
 
     editeur: Option<Editeur>,
     commandes: Option<Receiver<String>>,
@@ -439,6 +442,8 @@ impl App {
             )),
             export_gif: None,
             montage: None,
+            a_fusionner: Vec::new(),
+            fusion: None,
 
             editeur: None,
             commandes: ecouteur.map(|e| ipc::ecouter(e, cc.egui_ctx.clone())),
@@ -1164,6 +1169,7 @@ impl App {
             || !matches!(self.etape, Etape::Repos)
             || self.enregistrement.is_some()
         {
+            self.taire_videos();
             return;
         }
         ctx.show_viewport_immediate(
@@ -1178,12 +1184,23 @@ impl App {
                 theme::appliquer(ctx);
                 if ctx.input(|i| i.viewport().close_requested()) {
                     self.fenetre_ouverte = false;
+                    self.taire_videos();
                     return;
                 }
                 self.importer_deposes(ctx);
                 self.dessiner_fenetre(ctx);
             },
         );
+    }
+
+    /// Fenêtre fermée ou cachée : plus de son qui continue sans image.
+    fn taire_videos(&mut self) {
+        if let Some(l) = self.lecteur.as_mut().filter(|l| l.en_lecture()) {
+            l.pause();
+        }
+        if let Some(m) = self.montage.as_mut() {
+            m.pause();
+        }
     }
 
     fn placer_widget(&self, ctx: &egui::Context) {
@@ -1514,6 +1531,11 @@ impl App {
         if self.onglet != Onglet::Videos || self.lecteur.as_ref().is_some_and(|l| Some(&l.chemin) != video.as_ref()) {
             self.lecteur = None;
         }
+        if let Some(m) = self.montage.as_mut() {
+            if self.onglet != Onglet::Videos || Some(&m.chemin) != video.as_ref() {
+                m.pause();
+            }
+        }
         // Vidéo illisible par ffmpeg : le lecteur du système, comme avant.
         if let Some(l) = self.lecteur.take_if(|l| l.illisible()) {
             sortie::lire_video(&l.chemin);
@@ -1641,6 +1663,7 @@ impl App {
         let mut ouvrir_gif = false;
         let mut supprimer_video = false;
         let mut couper_video = false;
+        let mut fusionner = false;
         let mut action_montage = montage::Action::Rien;
         let export_en_cours = self.export_gif.is_some();
         egui::SidePanel::left("historique")
@@ -1761,16 +1784,22 @@ impl App {
                         if theme::bouton(ui, Icone::Lire, Some(t!("Lire", "Play")), Genre::Principal).clicked() {
                             lire_video = true;
                         }
-                        if theme::bouton(ui, Icone::Ciseaux, Some(t!("Couper / Exporter", "Trim / Export")), Genre::Normal)
+                        if theme::bouton(ui, Icone::Ciseaux, Some(t!("Modifier", "Edit")), Genre::Normal)
                             .on_hover_text(
                                 t!(
-                                    "Couper le début et la fin, choisir le format, la qualité, la taille…",
-                                    "Trim the start and end, choose format, quality, size…"
+                                    "Couper, recadrer, changer la vitesse, le format, la taille…",
+                                    "Trim, crop, change the speed, format, size…"
                                 ),
                             )
                             .clicked()
                         {
                             couper_video = true;
+                        }
+                        if self.fusion.is_some() {
+                            ui.spinner();
+                            ui.label(theme::discret(t!("Fusion en cours…", "Merging…")));
+                        } else if self.videos.len() > 1 {
+                            fusionner = menu_fusion(ui, &self.videos, i, &mut self.a_fusionner);
                         }
                         let texte_gif = if export_en_cours {
                             t!("Export…", "Exporting…")
@@ -2004,11 +2033,12 @@ impl App {
             }
             if couper_video {
                 if let Some(v) = self.videos.get(i) {
-                    match Montage::ouvrir(&v.chemin, ctx, self.options_export) {
-                        Ok(m) => self.montage = Some(m),
-                        Err(e) => self.statut = e,
-                    }
+                    self.lecteur = None;
+                    self.montage = Some(Montage::ouvrir(&v.chemin, self.options_export));
                 }
+            }
+            if fusionner {
+                self.lancer_fusion(ctx, i);
             }
             if supprimer_video {
                 self.supprimer_video(i);
@@ -2020,6 +2050,12 @@ impl App {
                 if let Some(m) = self.montage.take() {
                     self.options_export = m.options;
                 }
+            }
+            montage::Action::Image(image) => {
+                let nom = self.montage.as_ref().and_then(|m| m.chemin.file_name());
+                let nom = nom.unwrap_or_default().to_string_lossy().into_owned();
+                self.ajouter(ctx, image, Some(&nom));
+                self.statut = t!("Image extraite : elle est dans l'onglet Images", "Frame extracted: it's in the Images tab").to_string();
             }
             montage::Action::Fini(chemin) => {
                 if let Some(m) = self.montage.take() {
@@ -2082,6 +2118,7 @@ impl eframe::App for App {
         self.recevoir_vignettes_videos(ctx);
         self.suivre_enregistrement(ctx);
         self.suivre_export_gif();
+        self.suivre_fusion(ctx);
         if let Some((_, debut)) = &self.test_effets {
             if debut.elapsed() > Duration::from_secs(8) {
                 self.test_effets = None;
@@ -2232,6 +2269,47 @@ pub fn icone_app() -> std::sync::Arc<egui::IconData> {
             })
         })
         .clone()
+}
+
+/// Bouton « Fusionner » et son menu : les autres vidéos, à cocher dans l'ordre.
+fn menu_fusion(ui: &mut egui::Ui, videos: &[Video], courante: usize, choisies: &mut Vec<PathBuf>) -> bool {
+    let rep = theme::bouton(ui, Icone::Fusion, Some(t!("Fusionner", "Merge")), Genre::Normal)
+        .on_hover_text(t!("Mettre d'autres vidéos à la suite de celle-ci", "Add other videos after this one"));
+    let id = ui.make_persistent_id("menu-fusion");
+    if rep.clicked() {
+        choisies.clear();
+        ui.memory_mut(|m| m.toggle_popup(id));
+    }
+    let ferme = egui::popup::PopupCloseBehavior::CloseOnClickOutside;
+    egui::popup::popup_below_widget(ui, id, &rep, ferme, |ui| {
+        ui.set_min_width(260.0);
+        ui.label(theme::discret(t!("À la suite de cette vidéo, dans l'ordre :", "After this video, in order:")));
+        egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
+            for (_, v) in videos.iter().enumerate().rev().filter(|(k, _)| *k != courante) {
+                let place = choisies.iter().position(|c| *c == v.chemin);
+                let fichier = v.chemin.file_name().unwrap_or_default().to_string_lossy();
+                let texte = match place {
+                    Some(n) => format!("{}.  {}   {fichier}", n + 2, v.nom),
+                    None => format!("{}   {fichier}", v.nom),
+                };
+                let encre = if place.is_some() { theme::accent_clair() } else { theme::encre_nue(false) };
+                let ligne = ui.add(egui::Label::new(RichText::new(texte).color(encre)).sense(Sense::click()).selectable(false).extend());
+                if ligne.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    match place {
+                        Some(n) => drop(choisies.remove(n)),
+                        None => choisies.push(v.chemin.clone()),
+                    }
+                }
+            }
+        });
+        let pret = !choisies.is_empty();
+        let clic = pret && theme::bouton(ui, Icone::Fusion, Some(t!("Fusionner", "Merge")), Genre::Pilule).clicked();
+        if clic {
+            ui.memory_mut(|m| m.close_popup());
+        }
+        clic
+    })
+    .unwrap_or(false)
 }
 
 /// Une carte de l'onglet Vidéos : image du début, badge lecture, date.

@@ -1059,7 +1059,7 @@ pub fn exporter_gif(mp4: &Path) -> Result<PathBuf, String> {
         qualite: crate::montage::Qualite::Haute, // palette complète (256 couleurs)
         ..Default::default()
     };
-    crate::montage::exporter_vers(mp4, 0.0, f64::INFINITY, &o, chemin_gif(mp4))
+    crate::montage::exporter_vers(mp4, &Default::default(), &o, chemin_gif(mp4))
 }
 
 #[cfg(all(test, target_os = "linux"))]

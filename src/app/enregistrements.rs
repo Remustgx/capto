@@ -214,6 +214,37 @@ impl App {
         };
     }
 
+    /// La vidéo `index`, puis celles cochées, dans un nouveau fichier.
+    pub(super) fn lancer_fusion(&mut self, ctx: &egui::Context, index: usize) {
+        let Some(v) = self.videos.get(index) else { return };
+        let mut videos = vec![v.chemin.clone()];
+        videos.append(&mut self.a_fusionner);
+        let (tx, rx) = mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(crate::montage::fusionner(&videos));
+            ctx.request_repaint_of(egui::ViewportId::ROOT);
+        });
+        self.fusion = Some(rx);
+        self.statut = t!("Fusion en cours…", "Merging…").to_string();
+    }
+
+    pub(super) fn suivre_fusion(&mut self, ctx: &egui::Context) {
+        let Some(Ok(resultat)) = self.fusion.as_ref().map(|rx| rx.try_recv()) else { return };
+        self.fusion = None;
+        match resultat {
+            Ok(chemin) => {
+                self.statut = tf!(
+                    "Vidéos fusionnées : {}",
+                    "Videos merged: {}",
+                    chemin.file_name().unwrap_or_default().to_string_lossy()
+                );
+                self.ajouter_video(ctx, chemin);
+            }
+            Err(e) => self.statut = e,
+        }
+    }
+
     pub(super) fn supprimer_video(&mut self, index: usize) {
         let Some(v) = self.videos.get(index) else {
             return;
