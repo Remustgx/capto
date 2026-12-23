@@ -25,6 +25,9 @@ ashpd = "0.9"
 pollster = "0.3"
 evdev = "0.12"
 ksni = { version = "0.3", default-features = false, features = ["blocking", "async-io"] }
+# Déjà tirés par eframe : seulement pour ignorer_erreurs_x11 (main.rs).
+winit = "0.30"
+x11-dl = "2"
 
 # Windows : capture directe de l'écran
 [target.'cfg(target_os = "windows")'.dependencies]

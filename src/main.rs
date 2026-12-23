@@ -135,6 +135,9 @@ fn main() -> eframe::Result {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    ignorer_erreurs_x11();
+
     bureau::installer_lanceur_en_arriere_plan();
 
     // La fenêtre racine est toujours le widget (languette en haut de l'écran).
@@ -172,6 +175,23 @@ fn main() -> eframe::Result {
             )))
         }),
     )
+}
+
+/// winit garde en mémoire la dernière erreur X11, même sans rapport, et fait
+/// échouer la prochaine création de fenêtre : egui plante alors (vu en 0.13.0
+/// à la fin d'un enregistrement). On note l'erreur dans le journal et on
+/// continue. Les erreurs OpenGL restent vues par glutin, qui a son propre suivi.
+#[cfg(target_os = "linux")]
+fn ignorer_erreurs_x11() {
+    winit::platform::x11::register_xlib_error_hook(Box::new(|_, erreur| {
+        // SAFETY : Xlib donne ici un XErrorEvent valide pendant l'appel.
+        let e = unsafe { &*(erreur as *const x11_dl::xlib::XErrorEvent) };
+        eprintln!(
+            "Capto : erreur X11 ignorée (code {}, requête {}.{})",
+            e.error_code, e.request_code, e.minor_code
+        );
+        true
+    }));
 }
 
 /// Le plus petit numéro d'écran X11 disponible (/tmp/.X11-unix/X0 → 0).

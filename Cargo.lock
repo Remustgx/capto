@@ -771,6 +771,8 @@ dependencies = [
  "serde_json",
  "trash",
  "tray-icon",
+ "winit",
+ "x11-dl",
  "xcap",
 ]
 
