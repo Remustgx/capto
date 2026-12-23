@@ -1040,7 +1040,8 @@ impl App {
                 .with_title(titre)
                 .with_app_id("capto")
                 .with_icon(icone_app())
-                .with_inner_size([1200.0, 800.0]),
+                .with_inner_size([1200.0, 800.0])
+                .with_min_inner_size([900.0, 500.0]),
             |ctx, _classe| editeur.ui(ctx),
         );
         match action {

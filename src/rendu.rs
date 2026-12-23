@@ -1,6 +1,7 @@
 //! Dessin des annotations et des effets directement dans l'image
 //! (pour copier / enregistrer). Coordonnées en pixels de l'image.
 
+use std::borrow::Cow;
 use crate::polices::Polices;
 use ab_glyph::{Font, FontArc, PxScale, ScaleFont};
 use eframe::egui::{pos2, vec2, Color32, Pos2, Rect, Vec2};
@@ -130,11 +131,11 @@ pub fn composer(base: &RgbaImage, formes: &[Forme], polices: &Polices) -> RgbaIm
 }
 
 /// Seulement les flous (le « fond » affiché par l'éditeur).
-pub fn composer_flous(base: &RgbaImage, formes: &[Forme]) -> RgbaImage {
-    let mut image = base.clone();
+pub fn composer_flous<'a>(base: &'a RgbaImage, formes: &[Forme]) -> Cow<'a, RgbaImage> {
+    let mut image = Cow::Borrowed(base);
     for forme in formes {
         if let Forme::Flou { rect } = forme {
-            pixeliser(&mut image, *rect);
+            pixeliser(image.to_mut(), *rect);
         }
     }
     image
@@ -917,7 +918,7 @@ impl Forme {
     }
 
     /// Rectangle des formes « rectangulaires ».
-    fn rect(&self) -> Option<Rect> {
+    pub fn rect(&self) -> Option<Rect> {
         match self {
             Forme::Rectangle { rect, .. }
             | Forme::Bulle { rect, .. }

@@ -88,8 +88,15 @@ const EPAISSEURS: [f32; 4] = [2.0, 4.0, 7.0, 12.0];
 const TAILLES: [f32; 4] = [16.0, 24.0, 36.0, 56.0];
 const EPAISSEURS_SURLIGNEUR: [f32; 4] = [10.0, 18.0, 28.0, 40.0];
 
+/// Espace entre deux boutons, et entre deux groupes de réglages.
+const ECART: f32 = 2.0;
+const GROUPE: f32 = 16.0;
+/// Capsule des réglages : hauteur, et distance au bas de la fenêtre.
+const HAUT_CAPSULE: f32 = 44.0;
+const BAS_CAPSULE: f32 = 34.0;
+
 /// Ce que la barre de propriétés doit proposer.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Contexte {
     Fleche,
     Cadre,
@@ -403,7 +410,7 @@ impl Editeur {
         if choisie.is_none() && self.outil != Outil::Etape {
             return;
         }
-        theme::separateur(ui);
+        ui.add_space(GROUPE);
         ui.label(theme::discret(t!("N°", "No.")));
         match choisie {
             Some(i) => {
@@ -576,12 +583,28 @@ impl Editeur {
             return;
         }
         let image = rendu::composer_flous(&self.base, &signature.1);
-        let taille = [image.width() as usize, image.height() as usize];
-        self.fond = Some(ctx.load_texture(
-            "editeur-fond",
-            egui::ColorImage::from_rgba_unmultiplied(taille, image.as_raw()),
-            egui::TextureOptions::LINEAR,
-        ));
+        // Seuls des flous ont changé : on n'envoie que la zone qu'ils touchent.
+        let zone = self.signature_fond.as_ref().filter(|a| a.0 == signature.0).map(|a| {
+            a.1.iter()
+                .chain(&signature.1)
+                .filter_map(Forme::rect)
+                .fold(Rect::NOTHING, Rect::union)
+        });
+        let options = egui::TextureOptions::LINEAR;
+        match (&mut self.fond, zone) {
+            (Some(fond), Some(z)) => {
+                let (w, h) = image.dimensions();
+                let x = (z.min.x.floor().max(0.0) as u32).min(w);
+                let y = (z.min.y.floor().max(0.0) as u32).min(h);
+                let l = (z.max.x.ceil().max(0.0) as u32).min(w) - x;
+                let t = (z.max.y.ceil().max(0.0) as u32).min(h) - y;
+                if l > 0 && t > 0 {
+                    let morceau = image::imageops::crop_imm(&*image, x, y, l, t).to_image();
+                    fond.set_partial([x as usize, y as usize], en_texture(&morceau), options);
+                }
+            }
+            _ => self.fond = Some(ctx.load_texture("editeur-fond", en_texture(&image), options)),
+        }
         self.signature_fond = Some(signature);
     }
 
@@ -602,9 +625,9 @@ impl Editeur {
         }
 
         self.barre_outils(ctx, &mut action);
-        self.barre_proprietes(ctx);
         self.barre_etat(ctx);
         self.canevas(ctx);
+        self.barre_proprietes(ctx);
 
         action
     }
@@ -654,26 +677,32 @@ impl Editeur {
         }
     }
 
-    /// 1re rangée : outils à gauche, actions à droite.
+    /// En haut : annuler et image à gauche, outils au centre, sortie à droite.
     fn barre_outils(&mut self, ctx: &egui::Context, action: &mut Action) {
         egui::TopBottomPanel::top("outils-editeur")
+            .show_separator_line(false)
             .frame(
                 egui::Frame::none()
-                    .fill(theme::PANNEAU)
-                    .inner_margin(egui::Margin::symmetric(12.0, 8.0)),
+                    .fill(theme::FOND)
+                    .inner_margin(egui::Margin::symmetric(12.0, 9.0)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = ECART;
+                    if theme::bouton(ui, Icone::Annuler, None, Genre::Nu)
+                        .on_hover_text(t!("Annuler (Ctrl+Z)", "Undo (Ctrl+Z)"))
+                        .clicked()
+                    {
+                        self.annuler();
+                    }
+                    self.menus_image(ui);
+
+                    // Outils centrés dans la fenêtre (ou juste après les menus si elle est étroite).
+                    let largeur = 10.0 * 38.0 + 9.0 * ECART;
+                    let ici = ui.cursor().min.x;
+                    ui.add_space((ctx.screen_rect().center().x - largeur / 2.0 - ici).max(0.0));
                     for (outil, icone, nom, touche) in outils() {
-                        let genre = if self.outil == outil {
-                            Genre::Actif
-                        } else {
-                            Genre::Normal
-                        };
-                        if theme::bouton(ui, icone, None, genre)
-                            .on_hover_text(format!("{nom}  ({})", touche.name()))
-                            .clicked()
-                        {
+                        if option(ui, icone, &format!("{nom}  ({})", touche.name()), self.outil == outil) {
                             self.outil = outil;
                             self.selection = None;
                         }
@@ -684,7 +713,7 @@ impl Editeur {
                             ui,
                             Icone::Enregistrer,
                             Some(t!("Enregistrer", "Save")),
-                            Genre::Principal,
+                            Genre::Pilule,
                         )
                         .on_hover_text("Ctrl+S")
                         .clicked()
@@ -692,38 +721,59 @@ impl Editeur {
                             *action = Action::Enregistrer(self.composer());
                             self.modifie = false;
                         }
-                        if theme::bouton(ui, Icone::Dossier, None, Genre::Normal)
-                            .on_hover_text(t!("Enregistrer sous…", "Save as…"))
-                            .clicked()
-                        {
+                        ui.add_space(6.0);
+                        if option(ui, Icone::Dossier, t!("Enregistrer sous…", "Save as…"), false) {
                             *action = Action::EnregistrerSous(self.composer());
                         }
-                        if theme::bouton(ui, Icone::Copier, Some(t!("Copier", "Copy")), Genre::Normal)
-                            .on_hover_text("Ctrl+C")
-                            .clicked()
-                        {
+                        if option(ui, Icone::Copier, t!("Copier (Ctrl+C)", "Copy (Ctrl+C)"), false) {
                             *action = Action::Copier(self.composer());
-                        }
-                        theme::separateur(ui);
-                        if theme::bouton(ui, Icone::Annuler, None, Genre::Normal)
-                            .on_hover_text(t!("Annuler (Ctrl+Z)", "Undo (Ctrl+Z)"))
-                            .clicked()
-                        {
-                            self.annuler();
-                        }
-                        if self.selection.is_some()
-                            && theme::bouton(ui, Icone::Corbeille, None, Genre::Normal)
-                                .on_hover_text(t!("Supprimer la forme (Suppr)", "Delete shape (Del)"))
-                                .clicked()
-                        {
-                            self.supprimer_selection();
                         }
                     });
                 });
             });
+
     }
 
-    /// 2e rangée : couleur, taille, style de l'outil (ou de la forme choisie).
+    /// Ce qui touche toute l'image : effets et taille.
+    fn menus_image(&mut self, ui: &mut egui::Ui) {
+        let effets_avant = self.effets;
+        ui.scope(|ui| {
+            theme::sans_boites(ui);
+            ui.spacing_mut().button_padding.x = 8.0;
+            ui.menu_button(t!("Effets", "Effects"), |ui| {
+                ui.visuals_mut().widgets.inactive.bg_fill = theme::BORDURE;
+                ui.checkbox(&mut self.effets.ombre, t!("Ombre portée", "Drop shadow"));
+                ui.checkbox(&mut self.effets.coins, t!("Coins arrondis", "Rounded corners"));
+                ui.checkbox(&mut self.effets.bordure, t!("Bordure", "Border"));
+                ui.checkbox(&mut self.effets.dechire, t!("Papier déchiré", "Torn paper"));
+            });
+            ui.menu_button(t!("Redimensionner", "Resize"), |ui| {
+                ui.add(
+                    egui::Slider::new(&mut self.echelle, 10.0..=200.0)
+                        .suffix(" %")
+                        .text(t!("Échelle", "Scale")),
+                );
+                let (w, h) = self.taille_redimensionnee();
+                ui.label(theme::discret(format!(
+                    "{} × {}  →  {w} × {h} px",
+                    self.base.width(),
+                    self.base.height()
+                )));
+                if ui.button(t!("Appliquer", "Apply")).clicked() {
+                    self.redimensionner();
+                    ui.close_menu();
+                }
+            });
+        });
+        // Effets changés : on peut annuler.
+        if self.effets != effets_avant {
+            let effets = std::mem::replace(&mut self.effets, effets_avant);
+            self.memoriser();
+            self.effets = effets;
+        }
+    }
+
+    /// Capsule du bas : couleur, taille, style de l'outil (ou de la forme choisie).
     fn barre_proprietes(&mut self, ctx: &egui::Context) {
         let avant = (
             self.couleur,
@@ -735,74 +785,71 @@ impl Editeur {
             self.epaisseur_surligneur,
             self.police.clone(),
         );
-        let effets_avant = self.effets;
+        let mut supprimer = false;
         let contexte = self.contexte();
+        let forme_choisie = self.selection.is_some();
+        if contexte == Contexte::Rien && !forme_choisie {
+            return;
+        }
 
-        egui::TopBottomPanel::top("proprietes-editeur")
-            .frame(
-                egui::Frame::none()
-                    .fill(Color32::from_rgb(36, 39, 47))
-                    .inner_margin(egui::Margin::symmetric(12.0, 4.0)),
-            )
+        // (Un id par contenu : egui centre d'après la taille de l'image précédente.)
+        egui::Area::new(egui::Id::new(("capsule", contexte, forme_choisie)))
+            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -BAS_CAPSULE))
+            .order(egui::Order::Middle)
+            .fade_in(false)
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.set_min_height(36.0);
+                egui::Frame::none()
+                    .fill(theme::PANNEAU)
+                    .rounding(HAUT_CAPSULE / 2.0)
+                    .inner_margin(egui::Margin::symmetric(16.0, 4.0))
+                    .show(ui, |ui| ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = ECART;
+                    ui.set_min_height(HAUT_CAPSULE - 8.0);
 
                     if contexte != Contexte::Rien {
+                        ui.spacing_mut().item_spacing.x = 6.0;
                         for c in PALETTE {
                             if theme::pastille(ui, c, self.couleur == c).clicked() {
                                 self.couleur = c;
                             }
                         }
-                        egui::color_picker::color_edit_button_srgba(
-                            ui,
-                            &mut self.couleur,
-                            egui::color_picker::Alpha::Opaque,
-                        );
+                        let libre = !PALETTE.contains(&self.couleur);
+                        theme::pastille_libre(ui, &mut self.couleur, libre);
+                        ui.spacing_mut().item_spacing.x = ECART;
                     }
 
                     match contexte {
                         Contexte::Fleche | Contexte::Cadre | Contexte::Trait => {
-                            theme::separateur(ui);
-                            ui.label(theme::discret(t!("Trait", "Stroke")));
+                            ui.add_space(GROUPE);
                             choix_tailles(ui, &EPAISSEURS, &mut self.epaisseur, false);
                         }
                         Contexte::Surligneur => {
-                            theme::separateur(ui);
-                            ui.label(theme::discret(t!("Largeur", "Width")));
+                            ui.add_space(GROUPE);
                             choix_tailles(
                                 ui,
                                 &EPAISSEURS_SURLIGNEUR,
                                 &mut self.epaisseur_surligneur,
                                 false,
                             );
-                            theme::separateur(ui);
+                            ui.add_space(GROUPE);
                             for (libre, icone, nom) in [
                                 (true, Icone::Gribouillis, t!("À main levée", "Freehand")),
                                 (false, Icone::SurligneurZone, t!("Zone rectangulaire", "Rectangle area")),
                             ] {
-                                let genre = if self.surligneur_libre == libre {
-                                    Genre::Actif
-                                } else {
-                                    Genre::Normal
-                                };
-                                if theme::bouton(ui, icone, None, genre)
-                                    .on_hover_text(nom)
-                                    .clicked()
-                                {
+                                if option(ui, icone, nom, self.surligneur_libre == libre) {
                                     self.surligneur_libre = libre;
                                     self.outil = Outil::Surligneur;
                                 }
                             }
                         }
                         Contexte::Texte => {
-                            theme::separateur(ui);
-                            ui.label(theme::discret(t!("Taille", "Size")));
+                            ui.add_space(GROUPE);
                             choix_tailles(ui, &TAILLES, &mut self.taille_texte, true);
-                            theme::separateur(ui);
+                            ui.add_space(GROUPE);
                             let polices = self.polices.clone();
+                            theme::sans_boites(ui);
                             egui::ComboBox::from_id_salt("choix-police")
-                                .width(150.0)
+                                .width(120.0)
                                 .selected_text(
                                     egui::RichText::new(polices.nom(&self.police))
                                         .family(polices.famille(&self.police)),
@@ -824,85 +871,42 @@ impl Editeur {
 
                     match contexte {
                         Contexte::Fleche => {
-                            theme::separateur(ui);
+                            ui.add_space(GROUPE);
                             for (style, icone, nom) in styles_fleche() {
-                                let genre = if self.style_fleche == style {
-                                    Genre::Actif
-                                } else {
-                                    Genre::Normal
-                                };
-                                if theme::bouton(ui, icone, None, genre)
-                                    .on_hover_text(nom)
-                                    .clicked()
-                                {
+                                if option(ui, icone, nom, self.style_fleche == style) {
                                     self.style_fleche = style;
                                 }
                             }
                         }
                         Contexte::Cadre => {
-                            theme::separateur(ui);
+                            ui.add_space(GROUPE);
                             for (style, icone, nom) in styles_cadre() {
-                                let genre = if self.style_cadre == style {
-                                    Genre::Actif
-                                } else {
-                                    Genre::Normal
-                                };
-                                if theme::bouton(ui, icone, None, genre)
-                                    .on_hover_text(nom)
-                                    .clicked()
-                                {
+                                if option(ui, icone, nom, self.style_cadre == style) {
                                     self.style_cadre = style;
                                 }
                             }
-                            let genre = if self.rempli {
-                                Genre::Actif
-                            } else {
-                                Genre::Normal
-                            };
-                            if theme::bouton(ui, Icone::Rempli, Some(t!("Rempli", "Filled")), genre)
-                                .on_hover_text(t!("Forme pleine (pour masquer)", "Filled shape (to hide content)"))
-                                .clicked()
-                            {
+                            let nom = t!("Forme pleine (pour masquer)", "Filled shape (to hide content)");
+                            ui.add_space(GROUPE);
+                            if option(ui, Icone::Rempli, nom, self.rempli) {
                                 self.rempli = !self.rempli;
                             }
                         }
                         _ => {}
                     }
 
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.menu_button(t!("Redimensionner", "Resize"), |ui| {
-                            ui.add(
-                                egui::Slider::new(&mut self.echelle, 10.0..=200.0)
-                                    .suffix(" %")
-                                    .text(t!("Échelle", "Scale")),
-                            );
-                            let (w, h) = self.taille_redimensionnee();
-                            ui.label(theme::discret(format!(
-                                "{} × {}  →  {w} × {h} px",
-                                self.base.width(),
-                                self.base.height()
-                            )));
-                            if ui.button(t!("Appliquer", "Apply")).clicked() {
-                                self.redimensionner();
-                                ui.close_menu();
-                            }
-                        });
-                        ui.menu_button(t!("Effets", "Effects"), |ui| {
-                            ui.checkbox(&mut self.effets.ombre, t!("Ombre portée", "Drop shadow"));
-                            ui.checkbox(&mut self.effets.coins, t!("Coins arrondis", "Rounded corners"));
-                            ui.checkbox(&mut self.effets.bordure, t!("Bordure", "Border"));
-                            ui.checkbox(&mut self.effets.dechire, t!("Papier déchiré", "Torn paper"));
-                        });
-                    });
-                });
+                    if forme_choisie {
+                        if contexte != Contexte::Rien {
+                            ui.add_space(GROUPE);
+                        }
+                        if option(ui, Icone::Corbeille, t!("Supprimer la forme (Suppr)", "Delete shape (Del)"), false) {
+                            supprimer = true;
+                        }
+                    }
+                }));
             });
-
-        // Effets changés : on peut annuler.
-        if self.effets != effets_avant {
-            let effets = self.effets;
-            self.effets = effets_avant;
-            self.memoriser();
-            self.effets = effets;
+        if supprimer {
+            self.supprimer_selection();
+            return;
         }
 
         // Réglage changé avec une forme choisie : on l'applique à la forme.
@@ -942,14 +946,17 @@ impl Editeur {
 
     fn barre_etat(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::bottom("etat-editeur")
-            .frame(
-                egui::Frame::none()
-                    .fill(theme::FOND)
-                    .inner_margin(egui::Margin::symmetric(12.0, 6.0)),
-            )
+            .show_separator_line(false)
+            .frame(egui::Frame::none().fill(theme::FOND).inner_margin(egui::Margin {
+                left: 16.0,
+                right: 16.0,
+                // La place de la capsule : l'image ne bouge pas quand elle change.
+                top: HAUT_CAPSULE + 4.0,
+                bottom: 6.0,
+            }))
             .show(ctx, |ui| {
                 let aide = if self.saisie.is_some() {
-                    t!("Entrée : nouvelle ligne · Ctrl+Entrée ou ✔ : valider · Échap ou ✕ : annuler", "Enter: new line · Ctrl+Enter or ✔: confirm · Esc or ✕: cancel")
+                    t!("Entrée : nouvelle ligne · Ctrl+Entrée ou ✔ : valider · Échap ou × : annuler", "Enter: new line · Ctrl+Enter or ✔: confirm · Esc or ×: cancel")
                 } else if self.selection.is_some() {
                     t!("Glisser pour déplacer · poignées pour redimensionner · Suppr pour effacer · Échap pour désélectionner", "Drag to move · handles to resize · Del to delete · Esc to deselect")
                 } else {
@@ -959,7 +966,7 @@ impl Editeur {
                         Outil::Cadre => t!("Glisser pour tracer la forme", "Drag to draw the shape"),
                         Outil::Bulle => t!("Glisser (ou cliquer) pour poser une bulle, puis écrire dedans", "Drag (or click) to place a callout, then type in it"),
                         Outil::Surligneur => {
-                            t!("Glisser pour surligner (main levée ou zone : barre du dessous)", "Drag to highlight (freehand or area: bar below)")
+                            t!("Glisser pour surligner (main levée ou zone : barre du bas)", "Drag to highlight (freehand or area: bottom bar)")
                         }
                         Outil::Crayon => t!("Glisser pour dessiner à main levée", "Drag to draw freehand"),
                         Outil::Texte => t!("Cliquer pour écrire · double-clic sur un texte pour le modifier", "Click to type · double-click a text to edit it"),
@@ -1240,14 +1247,16 @@ impl Editeur {
                     }
                 }
                 if let Some(f) = self.selection.and_then(|i| self.formes.get(i)) {
-                    let boite = f.boite(&mesure);
-                    let cadre = Rect::from_min_max(vers_ecran(boite.min), vers_ecran(boite.max))
-                        .expand(4.0);
-                    peintre.rect_stroke(cadre, 3.0, Stroke::new(1.5_f32, theme::accent()));
-                    for q in f.poignees() {
-                        let r = Rect::from_center_size(vers_ecran(q), vec2(9.0, 9.0));
-                        peintre.rect_filled(r, 2.0, Color32::WHITE);
-                        peintre.rect_stroke(r, 2.0, Stroke::new(1.5_f32, theme::accent()));
+                    let trait_ = Stroke::new(1.5_f32, theme::accent());
+                    let poignees = f.poignees();
+                    // Le cadre ne sert qu'aux formes sans poignées.
+                    if poignees.is_empty() {
+                        let boite = f.boite(&mesure);
+                        let cadre = Rect::from_min_max(vers_ecran(boite.min), vers_ecran(boite.max));
+                        peintre.rect_stroke(cadre.expand(5.0), 6.0, trait_);
+                    }
+                    for q in poignees {
+                        peintre.circle(vers_ecran(q), 5.0, Color32::WHITE, trait_);
                     }
                 }
 
@@ -1331,8 +1340,7 @@ impl Editeur {
                 .show(ctx, |ui| {
                     egui::Frame::none()
                         .fill(Color32::from_black_alpha(if dans_bulle { 40 } else { 150 }))
-                        .stroke(Stroke::new(1.0_f32, theme::accent()))
-                        .rounding(8.0)
+                        .rounding(10.0)
                         .inner_margin(egui::Margin::same(6.0))
                         .show(ui, |ui| {
                             ui.horizontal_top(|ui| {
@@ -1345,9 +1353,9 @@ impl Editeur {
                                         .frame(false)
                                         .hint_text(t!("Écris ici…", "Type here…")),
                                 );
-                                let ok = theme::bouton(ui, Icone::Valider, None, Genre::Principal)
+                                let ok = theme::bouton(ui, Icone::Valider, None, Genre::Pilule)
                                     .on_hover_text(t!("Valider (Ctrl+Entrée)", "Confirm (Ctrl+Enter)"));
-                                let non = theme::bouton(ui, Icone::Fermer, None, Genre::Normal)
+                                let non = theme::bouton(ui, Icone::Fermer, None, Genre::Nu)
                                     .on_hover_text(t!("Annuler (Échap)", "Cancel (Esc)"));
 
                                 let (ctrl_entree, echap) = ui.input(|i| {
@@ -1535,32 +1543,28 @@ impl Editeur {
     }
 }
 
+fn en_texture(image: &RgbaImage) -> egui::ColorImage {
+    let taille = [image.width() as usize, image.height() as usize];
+    egui::ColorImage::from_rgba_unmultiplied(taille, image.as_raw())
+}
+
+/// Bouton d'option sans boîte. Vrai si on vient de cliquer.
+fn option(ui: &mut egui::Ui, icone: Icone, nom: &str, choisie: bool) -> bool {
+    let genre = if choisie { Genre::Choisi } else { Genre::Nu };
+    theme::bouton(ui, icone, None, genre).on_hover_text(nom).clicked()
+}
+
 /// Pastilles de taille (trait ou texte) : 4 tailles prédéfinies.
 fn choix_tailles(ui: &mut egui::Ui, valeurs: &[f32], courant: &mut f32, texte: bool) {
     for (k, v) in valeurs.iter().enumerate() {
-        let (r, rep) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::click());
+        let (r, rep) = ui.allocate_exact_size(vec2(28.0, 34.0), Sense::click());
         let choisi = (*courant - v).abs() < 0.5;
         if ui.is_rect_visible(r) {
             let p = ui.painter();
-            let fond = if choisi {
-                theme::accent().gamma_multiply(0.22)
-            } else if rep.hovered() {
-                theme::SURVOL
-            } else {
-                Color32::TRANSPARENT
-            };
-            p.rect_filled(r, 7.0, fond);
-            if choisi {
-                p.rect_stroke(
-                    r,
-                    7.0,
-                    Stroke::new(1.0_f32, theme::accent().gamma_multiply(0.8)),
-                );
-            }
             let encre = if choisi {
                 theme::accent_clair()
             } else {
-                theme::TEXTE
+                theme::encre_nue(rep.hovered())
             };
             if texte {
                 p.text(
@@ -1748,4 +1752,110 @@ fn points_ellipse(r: Rect) -> Vec<Pos2> {
             c + vec2(t.cos() * a, t.sin() * b)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn editeur(w: u32, h: u32) -> (egui::Context, Editeur) {
+        let polices = Polices::charger();
+        let ctx = egui::Context::default();
+        polices.installer(&ctx);
+        let base = RgbaImage::from_pixel(w, h, image::Rgba([240, 240, 240, 255]));
+        (ctx, Editeur::new(0, String::new(), base, Calques::default(), polices))
+    }
+
+    /// Une image de l'interface : (triangles à dessiner).
+    fn image(ctx: &egui::Context, ed: &mut Editeur) -> usize {
+        let entree = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0))),
+            ..Default::default()
+        };
+        let s = ctx.run(entree, |ctx| {
+            ed.ui(ctx);
+        });
+        ctx.tessellate(s.shapes, 1.0)
+            .iter()
+            .map(|p| match &p.primitive {
+                egui::epaint::Primitive::Mesh(m) => m.indices.len() / 3,
+                _ => 0,
+            })
+            .sum()
+    }
+
+    /// Chaque outil, avec et sans forme choisie, se dessine sans planter.
+    #[test]
+    fn tous_les_outils_se_dessinent() {
+        let (ctx, mut ed) = editeur(300, 200);
+        for (outil, ..) in outils() {
+            ed.outil = outil;
+            ed.selection = None;
+            assert!(image(&ctx, &mut ed) > 0);
+            ed.terminer_trace(pos2(20.0, 20.0), pos2(120.0, 90.0));
+            assert!(image(&ctx, &mut ed) > 0);
+        }
+    }
+
+    /// La mise à jour partielle donne la même image qu'un calcul complet.
+    #[test]
+    fn flou_partiel_identique() {
+        let (ctx, mut ed) = editeur(90, 70);
+        for (x, y, p) in ed.base.enumerate_pixels_mut() {
+            *p = image::Rgba([(x * 2) as u8, (y * 3) as u8, (x * y) as u8, 255]);
+        }
+        let flou = |x: f32, y: f32| Forme::Flou { rect: Rect::from_min_size(pos2(x, y), vec2(33.5, 25.0)) };
+        let mut ecran = egui::ColorImage::default();
+        // Posé, un 2e par-dessus, déplacé, débordant de l'image, tous enlevés.
+        let etapes = [vec![], vec![flou(5.3, 6.0)], vec![flou(5.3, 6.0), flou(20.0, 20.7)],
+            vec![flou(40.0, 9.0), flou(20.0, 20.7)], vec![flou(-10.0, 60.0)], vec![]];
+        for (k, formes) in etapes.into_iter().enumerate() {
+            ed.formes = formes;
+            let s = ctx.run(egui::RawInput::default(), |ctx| ed.rafraichir_fond(ctx));
+            let id = ed.fond.as_ref().map(|t| t.id());
+            let deltas: Vec<_> = s.textures_delta.set.iter().filter(|(i, _)| Some(*i) == id).collect();
+            assert_eq!(deltas.len(), 1);
+            let egui::ImageData::Color(morceau) = &deltas[0].1.image else { panic!() };
+            match deltas[0].1.pos {
+                None => ecran = (**morceau).clone(),
+                Some([x, y]) => {
+                    let [l, h] = morceau.size;
+                    for j in 0..h {
+                        for i in 0..l {
+                            ecran[(x + i, y + j)] = morceau[(i, j)];
+                        }
+                    }
+                }
+            }
+            assert_eq!(deltas[0].1.pos.is_some(), k > 0);
+            assert!(ecran.pixels == en_texture(&rendu::composer_flous(&ed.base, &ed.formes)).pixels);
+        }
+    }
+
+    /// `cargo test --release vitesse_editeur -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn vitesse_editeur() {
+        let (ctx, mut ed) = editeur(3840, 2160);
+        let t = Instant::now();
+        image(&ctx, &mut ed);
+        println!("ouverture 4K : {:.1} ms", t.elapsed().as_secs_f64() * 1e3);
+        for outil in [Outil::Fleche, Outil::Cadre, Outil::Texte, Outil::Surligneur] {
+            ed.outil = outil;
+            (0..20).for_each(|_| drop(image(&ctx, &mut ed)));
+            let mut temps: Vec<f64> = (0..2000)
+                .map(|_| {
+                    let t = Instant::now();
+                    image(&ctx, &mut ed);
+                    t.elapsed().as_secs_f64() * 1e6
+                })
+                .collect();
+            temps.sort_by(f64::total_cmp);
+            println!("image : {:.0} µs, {} triangles", temps[1000], image(&ctx, &mut ed));
+        }
+        ed.formes.push(Forme::Flou { rect: Rect::from_min_size(pos2(100.0, 100.0), vec2(400.0, 200.0)) });
+        let t = Instant::now();
+        image(&ctx, &mut ed);
+        println!("flou posé 4K : {:.1} ms", t.elapsed().as_secs_f64() * 1e3);
+    }
 }

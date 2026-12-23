@@ -172,6 +172,12 @@ pub enum Genre {
     Actif,
     /// Action principale, en orange.
     Principal,
+    /// Principal, aux bouts ronds (éditeur).
+    Pilule,
+    /// Sans aucune boîte, même au survol (éditeur).
+    Nu,
+    /// `Nu` choisi : couleur d'accent et petit trait dessous.
+    Choisi,
 }
 
 /// Bouton avec icône, et texte optionnel.
@@ -191,7 +197,7 @@ pub fn bouton(ui: &mut Ui, icone: Icone, texte: Option<&str>, genre: Genre) -> R
         let survol = rep.hovered();
         let appui = rep.is_pointer_button_down_on();
         let (fond, encre) = match genre {
-            Genre::Principal => (
+            Genre::Principal | Genre::Pilule => (
                 if appui {
                     accent_sombre()
                 } else if survol {
@@ -202,6 +208,8 @@ pub fn bouton(ui: &mut Ui, icone: Icone, texte: Option<&str>, genre: Genre) -> R
                 Color32::WHITE,
             ),
             Genre::Actif => (accent().gamma_multiply(0.22), accent_clair()),
+            Genre::Nu => (Color32::TRANSPARENT, encre_nue(survol)),
+            Genre::Choisi => (Color32::TRANSPARENT, accent_clair()),
             Genre::Normal => (
                 if appui {
                     CARTE
@@ -215,7 +223,13 @@ pub fn bouton(ui: &mut Ui, icone: Icone, texte: Option<&str>, genre: Genre) -> R
         };
 
         let p = ui.painter();
-        p.rect_filled(rect, 8.0, fond);
+        if fond != Color32::TRANSPARENT {
+            p.rect_filled(rect, if genre == Genre::Pilule { 17.0 } else { 8.0 }, fond);
+        }
+        if genre == Genre::Choisi {
+            let bas = pos2(rect.center().x, rect.max.y - 2.0);
+            p.rect_filled(Rect::from_center_size(bas, vec2(12.0, 2.5)), 1.25, accent());
+        }
         if genre == Genre::Actif {
             p.rect_stroke(rect, 8.0, Stroke::new(1.0_f32, accent().gamma_multiply(0.8)));
         }
@@ -240,7 +254,7 @@ pub fn pastille(ui: &mut Ui, couleur: Color32, choisie: bool) -> Response {
         let p = ui.painter();
         let rayon = if rep.hovered() { 9.5 } else { 8.5 };
         if choisie {
-            p.circle_stroke(rect.center(), 10.5, Stroke::new(2.0_f32, Color32::WHITE));
+            p.circle_stroke(rect.center(), 10.5, Stroke::new(1.5_f32, Color32::WHITE));
         }
         p.circle_filled(rect.center(), rayon, couleur);
         if couleur == Color32::BLACK {
@@ -248,6 +262,65 @@ pub fn pastille(ui: &mut Ui, couleur: Color32, choisie: bool) -> Response {
         }
     }
     rep.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Encre des options sans boîte : grise, blanche au survol.
+pub fn encre_nue(survol: bool) -> Color32 {
+    if survol {
+        Color32::WHITE
+    } else {
+        Color32::from_rgb(172, 178, 191)
+    }
+}
+
+/// Menus et listes de cette zone sans boîte (seul le texte s'éclaire au survol).
+pub fn sans_boites(ui: &mut Ui) {
+    let w = &mut ui.visuals_mut().widgets;
+    for (etat, survol) in [
+        (&mut w.inactive, false),
+        (&mut w.hovered, true),
+        (&mut w.active, true),
+        (&mut w.open, true),
+    ] {
+        etat.weak_bg_fill = Color32::TRANSPARENT;
+        etat.bg_stroke = Stroke::NONE;
+        etat.fg_stroke.color = encre_nue(survol);
+    }
+}
+
+/// Pastille « autre couleur » : anneau arc-en-ciel, qui ouvre le sélecteur.
+pub fn pastille_libre(ui: &mut Ui, couleur: &mut Color32, choisie: bool) {
+    let (rect, rep) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let p = ui.painter();
+        let point = |k: u32| rect.center() + egui::Vec2::angled(k as f32 / 12.0 * std::f32::consts::TAU) * 8.0;
+        for k in 0..12 {
+            let teinte = egui::ecolor::Hsva::new(k as f32 / 12.0, 0.75, 1.0, 1.0);
+            p.line_segment([point(k), point(k + 1)], Stroke::new(2.5_f32, teinte));
+        }
+        if choisie {
+            p.circle_stroke(rect.center(), 10.5, Stroke::new(1.5_f32, Color32::WHITE));
+            p.circle_filled(rect.center(), 5.0, *couleur);
+        }
+    }
+    let rep = rep
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(t!("Autre couleur", "Other color"));
+    let id = ui.make_persistent_id("autre-couleur");
+    if rep.clicked() {
+        ui.memory_mut(|m| m.toggle_popup(id));
+    }
+    egui::popup::popup_above_or_below_widget(
+        ui,
+        id,
+        &rep,
+        egui::AboveOrBelow::Above,
+        egui::popup::PopupCloseBehavior::CloseOnClickOutside,
+        |ui| {
+            ui.spacing_mut().slider_width = 275.0;
+            egui::color_picker::color_picker_color32(ui, couleur, egui::color_picker::Alpha::Opaque);
+        },
+    );
 }
 
 /// Logo + nom, pour l'en-tête de la fenêtre principale.
