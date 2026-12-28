@@ -184,7 +184,7 @@ pub struct App {
     /// Diagnostic : redessins comptés pendant la seconde en cours, et la
     /// valeur de la seconde précédente.
     compteur_images: (Instant, u32, u32),
-    /// Début de l'image précédente (plafond d'images/s sans vsync, Windows).
+    /// Début de l'image précédente (plafond d'images/s sans vsync).
     derniere_image: Instant,
     message_systeme: Option<String>,
     webcam: reglages::Webcam,
@@ -509,7 +509,7 @@ impl App {
                     });
             },
         );
-        // ~60 images/s : sans vsync (Windows), un simple request_repaint tournerait à vide.
+        // ~60 images/s : sans vsync, un simple request_repaint tournerait à vide.
         ctx.request_repaint_after(Duration::from_millis(16));
     }
 
@@ -2091,16 +2091,14 @@ impl eframe::App for App {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Sans vsync (Windows, voir main.rs) : au plus ~120 images/s. Sinon une
+        // Sans vsync (voir main.rs) : au plus ~120 images/s. Sinon une
         // animation d'egui (sablier, fondu) redessinerait en boucle à pleine vitesse.
-        if cfg!(windows) {
-            const MIN: Duration = Duration::from_millis(8);
-            let ecoule = self.derniere_image.elapsed();
-            if ecoule < MIN {
-                std::thread::sleep(MIN - ecoule);
-            }
-            self.derniere_image = Instant::now();
+        const MIN: Duration = Duration::from_millis(8);
+        let ecoule = self.derniere_image.elapsed();
+        if ecoule < MIN {
+            std::thread::sleep(MIN - ecoule);
         }
+        self.derniere_image = Instant::now();
         // Diagnostic (Réglages → Système) : combien de redessins par seconde.
         let (debut, n, _) = &mut self.compteur_images;
         *n += 1;

@@ -159,7 +159,9 @@ fn main() -> eframe::Result {
         // Windows : chaque fenêtre (widget, une sélection par écran…) attendait
         // le balayage de l'écran à tour de rôle ; avec trois écrans, le tracé
         // de la zone tombait vers 15 images/s. egui ne redessine qu'au besoin.
-        vsync: !cfg!(windows),
+        // Linux : XWayland fait attendre 1 s par image une fenêtre masquée par
+        // une autre ; un éditeur resté derrière figeait tout Capto.
+        vsync: false,
         ..Default::default()
     };
 
